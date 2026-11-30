@@ -1,0 +1,20 @@
+# Geheimnisse
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+dist/
+build/
+
+# Lokale Daten
+wildguard.db
+graph.graphml
