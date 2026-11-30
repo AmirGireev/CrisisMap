@@ -1,7 +1,4 @@
-"""Schritt 2: prüft, ob das Backend-Grundgerüst vollständig ist.
-
-Aufruf (im Ordner backend, venv aktiv):  py -m pytest -v
-"""
+# Prüft, ob das Backend-Grundgerüst vollständig ist.
 import importlib
 from pathlib import Path
 
@@ -10,11 +7,9 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
 
-# Unterordner aus dem Guide, jeder braucht eine __init__.py
 PACKAGES = ["app", "app.ingest", "app.models", "app.wildlife",
             "app.routing", "app.report", "app.validation"]
 
-# Pakete aus requirements.txt -> Name beim Import
 LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "sklearn",
         "pytest", "dotenv", "google.genai"]
 
@@ -23,7 +18,6 @@ ENV_KEYS = ["FIRMS_MAP_KEY", "GEMINI_API_KEY", "GEMINI_MODEL"]
 
 @pytest.mark.parametrize("pkg", PACKAGES)
 def test_package_importable(pkg):
-    # Ordner existiert, hat __init__.py und lässt sich importieren
     path = BACKEND.joinpath(*pkg.split("."), "__init__.py")
     assert path.is_file(), f"fehlt: {path}"
     importlib.import_module(pkg)
@@ -47,7 +41,6 @@ def test_requirements_complete():
 
 
 def test_env_example_has_only_placeholders():
-    # Vorlage enthält alle Schlüssel, aber keine echten Werte
     lines = (BACKEND / ".env.example").read_text(encoding="utf-8").splitlines()
     values = dict(l.split("=", 1) for l in lines if "=" in l and not l.startswith("#"))
     for key in ENV_KEYS:

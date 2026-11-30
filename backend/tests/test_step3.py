@@ -1,5 +1,4 @@
-# Tests für das Backend-Grundgerüst: /health-Endpunkt, Gebiets-Funktionen (region.py)
-# und die Ereignis-Datenbank (db.py). Die Datenbank läuft dabei in einer Wegwerf-Datei.
+# Tests für /health, Gebiet und Datenbank.
 import json
 
 import pytest
@@ -9,7 +8,6 @@ from app import db, region
 from app.main import app
 
 
-# ---------- main.py ----------
 def test_health():
     r = TestClient(app).get('/health')
     assert r.status_code == 200
@@ -24,7 +22,6 @@ def test_cors_nur_frontend():
     assert 'access-control-allow-origin' not in fremd.headers
 
 
-# ---------- region.py ----------
 def test_bbox_str():
     assert region.bbox_str((1, 2.5, 3, 4)) == '1,2.5,3,4'
 
@@ -38,9 +35,8 @@ def test_land_punkte():
 
 
 @pytest.mark.skipif(not region.has_border_file(),
-                    reason='portugal_mainland.geojson fehlt (nur Rechteck-Notlösung)')
+                    reason='Grenzdatei fehlt')
 def test_grenze_spanien_ausgeschlossen():
-    # Nur mit echter Landesgrenze: Punkt in Spanien, aber noch im Rechteck
     assert not region.in_land(40.2, -6.3)
 
 
@@ -56,7 +52,6 @@ def test_mitte_im_gebiet():
     assert region.in_sea_box(lat, lon)
 
 
-# ---------- db.py ----------
 @pytest.fixture
 def tmp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB', str(tmp_path / 'test.db'))
@@ -78,7 +73,7 @@ def _alle():
 
 
 def test_init_zweimal(tmp_db):
-    tmp_db.init()  # darf nicht abstürzen
+    tmp_db.init()
 
 
 def test_upsert_speichert(tmp_db):
@@ -112,6 +107,5 @@ def test_upsert_unvollstaendig_wird_abgelehnt(tmp_db):
 
 
 def test_upsert_sql_text_ist_nur_text(tmp_db):
-    # Fremde Texte werden nie als Befehl ausgeführt
     tmp_db.upsert([_event(id="x'); DROP TABLE events;--")])
     assert len(_alle()) == 1

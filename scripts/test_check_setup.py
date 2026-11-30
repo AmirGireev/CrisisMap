@@ -1,7 +1,4 @@
-"""Tests für check_setup.py (ohne Zusatzpakete).
-
-Aufruf:  python -m unittest discover -s scripts -v
-"""
+# Tests für check_setup.py.
 import unittest
 from unittest import mock
 

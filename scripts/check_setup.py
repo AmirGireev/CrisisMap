@@ -1,25 +1,20 @@
-"""Schritt 1: prüft, ob die nötigen Programme installiert sind.
-
-Aufruf (im Projektordner):  python scripts/check_setup.py
-"""
+# Prüft, ob die nötigen Programme installiert sind.
 import re
 import shutil
 import subprocess
 import sys
 
-# Mindestversionen laut Guide
+# Mindestversionen
 MIN_PYTHON = (3, 11)
 MIN_NODE = (20, 0)
 
 
 def parse_version(text):
-    """Holt (Haupt, Neben) aus Text wie 'v22.1.0'."""
     m = re.search(r"(\d+)\.(\d+)", text or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def run_version(cmd):
-    """Gibt die Versionsausgabe zurück oder None."""
     exe = shutil.which(cmd)
     if not exe:
         return None
@@ -31,7 +26,6 @@ def run_version(cmd):
 
 
 def check(name, found, minimum=None):
-    """Ergebnis: (name, ok, meldung)."""
     if found is None:
         return name, False, "nicht gefunden - bitte installieren"
     if minimum:
