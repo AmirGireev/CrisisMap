@@ -1,7 +1,11 @@
-# Startpunkt der API mit dem Test-Endpunkt /health.
+# Startpunkt der API mit /health und /events.
+from contextlib import closing
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+
+from app import db
 
 load_dotenv()
 
@@ -18,3 +22,16 @@ app.add_middleware(
 @app.get('/health')
 def health():
     return {'ok': True}
+
+
+@app.get('/events')
+def events(type: str | None = None):
+    db.init()
+    with closing(db.conn()) as c:
+        q = 'SELECT * FROM events' + (' WHERE type=?' if type else '')
+        rows = c.execute(q, (type,) if type else ()).fetchall()
+    return {'type': 'FeatureCollection', 'features': [{
+        'type': 'Feature',
+        'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
+        'properties': {'id': r['id'], 'type': r['type'],
+                       'severity': r['severity'], 'ts': r['ts']}} for r in rows]}
