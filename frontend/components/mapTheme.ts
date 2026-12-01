@@ -11,9 +11,11 @@ const T = {
   bg: '#fdfdfb', water: '#2f9bff', waterway: '#2f9bff', wood: '#5fcf6a', grass: '#9ce08a', park: '#7fd882',
   parkLine: '#5fc06a', sand: '#fbe9a8', res: '#f1efe9', soft: '#f1efe9', building: '#e4e1d8', boundary: '#8a8a8a',
   label: '#1a1a1a', halo: '#ffffff', rail: '#b0b0b0',
-  fill: { motorway: '#ff4d00', trunk: '#ff9500', sec: '#ffd60a', minor: '#ffffff', link: '#ffd60a' },
-  casing: { motorway: '#7a1f00', trunk: '#7a4700', sec: '#7a6700', minor: '#6b6b6b', link: '#7a4700' },
+  fill: { motorway: '#ff7a45', trunk: '#ffa94d', sec: '#ffd966', minor: '#ffffff', link: '#ffd966' },
+  casing: { motorway: '#b5502b', trunk: '#b77a2a', sec: '#b59a3a', minor: '#a8a8a8', link: '#b77a2a' },
 };
+
+const ROAD_WIDTH = 0.8;
 
 function roadKind(id: string): Road | null {
   if (/motorway/.test(id)) return 'motorway';
@@ -49,10 +51,10 @@ function recolor(layers: Layer[]) {
       if (!k) continue;
       paint['line-color'] = /_casing/.test(id) ? T.casing[k] : T.fill[k];
       paint['line-opacity'] = 1;
-      // Hauptstraßen etwas breiter, Nebenstraßen bleiben wie sie sind
+      // Hauptstraßen etwas schmaler als im Original, damit sie nicht dominieren, Nebenstraßen bleiben
       const w = paint['line-width'];
       if (k !== 'minor' && Array.isArray(w) && w[0] === 'interpolate') {
-        paint['line-width'] = w.map((x, i) => (i >= 4 && i % 2 === 0 && typeof x === 'number' ? x * 1.25 : x));
+        paint['line-width'] = w.map((x, i) => (i >= 4 && i % 2 === 0 && typeof x === 'number' ? x * ROAD_WIDTH : x));
       }
     } else if (l.type === 'symbol' && l.layout?.['text-field']) {
       paint['text-color'] = T.label;

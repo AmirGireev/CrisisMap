@@ -122,10 +122,11 @@ export default function HazardMap() {
         map.addSource('protected', { type: 'geojson', data: fc([]) });
         map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected',
           layout: { visibility: 'none' },
-          paint: { 'fill-color': PROTECTED_COLOR, 'fill-opacity': 0.14 } });
+          paint: { 'fill-color': PROTECTED_COLOR, 'fill-opacity': 0.16 } });
         map.addLayer({ id: 'protected-line', type: 'line', source: 'protected',
           layout: { visibility: 'none' },
-          paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.2, 'line-opacity': 0.8 } });
+          paint: { 'line-color': PROTECTED_COLOR, 'line-width': 2.2, 'line-opacity': 1,
+          'line-dasharray': [3, 1.5] } });
         // Prognose-Zonen: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
         map.addSource('zones', { type: 'geojson', data: fc([]) });
         map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
