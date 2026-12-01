@@ -18,7 +18,7 @@ DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
 ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
 CLOSURES_FILE = os.path.join(DATA, 'closures.geojson')
 TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
-PAD = float(os.environ.get('ROUTE_PAD') or 0.45)  # Ausschnitt um die Zone, ca. 50 km (kleiner nur zum Testen)
+PAD = float(os.environ.get('ROUTE_PAD') or 0.3)  # Ausschnitt um die Zone, ca. 33 km
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
 CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
 
@@ -68,37 +68,43 @@ def roads_available():
 
 
 # Straßen aus den Dateien
-@functools.lru_cache(maxsize=64)
-def _load_tile(t):
-    with np.load(tile_path(t)) as f:
-        return {k: f[k] for k in ('nid', 'xy', 'u', 'v', 't')}
-
-
-@functools.lru_cache(maxsize=2)  # wenig Speicher, nur 2 Ausschnitte
+@functools.lru_cache(maxsize=1)  # wenig Speicher, nur 1 Ausschnitt
 def _prepare(tiles):
-    parts = [p for p in (_load_tile(t) for t in tiles) if len(p['nid'])]
+    # Kacheln nacheinander lesen und gleich zusammenführen, damit nie alles doppelt im Speicher liegt
+    parts = []
+    for t in tiles:
+        with np.load(tile_path(t)) as f:
+            if len(f['nid']):
+                parts.append((f['nid'], f['xy'], f['u'], f['v'], f['t']))
     if not parts:
         return None
-    nid = np.concatenate([p['nid'] for p in parts])
-    xy = np.concatenate([p['xy'] for p in parts])
-    uniq, first, inv = np.unique(nid, return_index=True, return_inverse=True)
-    offs = np.cumsum([0] + [len(p['nid']) for p in parts])
-    u = np.concatenate([inv[o + p['u']] for o, p in zip(offs, parts)])
-    v = np.concatenate([inv[o + p['v']] for o, p in zip(offs, parts)])
-    t = np.concatenate([p['t'] for p in parts]).astype(np.float64)
-    # Kanten, die in zwei Kacheln stehen (Überlappung), nur einmal, mit der kürzesten Zeit
-    key = u.astype(np.int64) * len(uniq) + v
+    uniq, first, inv = np.unique(np.concatenate([p[0] for p in parts]), return_index=True,
+                                 return_inverse=True)
+    n = len(uniq)
+    inv = inv.astype(np.int32)
+    xy = np.concatenate([p[1] for p in parts])[first]
+    offs = np.cumsum([0] + [len(p[0]) for p in parts])
+    u = np.concatenate([inv[int(o) + p[2]] for o, p in zip(offs, parts)])
+    v = np.concatenate([inv[int(o) + p[3]] for o, p in zip(offs, parts)])
+    t = np.concatenate([p[4] for p in parts])
+    del parts, inv
+    # Kanten, die in zwei Kacheln stehen, nur einmal, mit der kürzesten Zeit
+    key = u.astype(np.int64) * n + v
     order = np.lexsort((t, key))
     key = key[order]
     keep = order[np.r_[True, key[1:] != key[:-1]]]
-    return make_prep(xy[first, 0].astype(float), xy[first, 1].astype(float), u[keep], v[keep], t[keep])
+    del key, order
+    return make_prep(xy[:, 0], xy[:, 1], u[keep], v[keep], t[keep])
 
 
 def make_prep(xs, ys, u, v, t):
-    # Ein Ausschnitt als Zahlenfelder: Koordinaten der Kreuzungen und Kanten (von, nach, Sekunden)
-    return {'xs': np.asarray(xs, dtype=float), 'ys': np.asarray(ys, dtype=float), 'n': len(xs),
-            'u': np.asarray(u, dtype=np.int64), 'v': np.asarray(v, dtype=np.int64),
-            't': np.asarray(t, dtype=np.float64)}
+    # Ein Ausschnitt: Koordinaten der Kreuzungen und die Kanten als fertige Matrix (von, nach, Sekunden)
+    n = len(xs)
+    csr = csr_matrix((np.asarray(t, dtype=np.float64),
+                      (np.asarray(u, dtype=np.int32), np.asarray(v, dtype=np.int32))), shape=(n, n))
+    csr.sort_indices()
+    return {'xs': np.asarray(xs, dtype=np.float32), 'ys': np.asarray(ys, dtype=np.float32), 'n': n,
+            'csr': csr, 'row': np.repeat(np.arange(n, dtype=np.int32), np.diff(csr.indptr))}
 
 
 @functools.lru_cache(maxsize=1)
@@ -137,7 +143,7 @@ def _nearest(prep, lon, lat):
 
 
 def _route(prep, start, zones, cutoff=None):
-    xs, ys, n = prep['xs'], prep['ys'], prep['n']
+    xs, ys, n, csr = prep['xs'], prep['ys'], prep['n'], prep['csr']
     s = _nearest(prep, start[0], start[1])
     if km_between(start[0], start[1], xs[s], ys[s]) > MAX_SNAP_KM:
         return {'state': 'no_roads'}
@@ -151,9 +157,10 @@ def _route(prep, start, zones, cutoff=None):
     if closed is not None:
         gone |= shapely.contains_xy(closed, xs, ys)
     gone[s] = False
-    ok = ~(gone[prep['u']] | gone[prep['v']])
-    graph = csr_matrix((prep['t'][ok], (prep['u'][ok], prep['v'][ok])), shape=(n, n))
-    dist, pred = dijkstra(graph, directed=True, indices=s, return_predecessors=True,
+    # Kanten an gesperrten Kreuzungen bekommen unendliche Fahrzeit, die Matrix selbst bleibt unverändert
+    data = csr.data.copy()
+    data[gone[prep['row']] | gone[csr.indices]] = np.inf
+    dist, pred = dijkstra(csr_matrix((data, csr.indices, csr.indptr), shape=(n, n)), directed=True, indices=s, return_predecessors=True,
                           limit=cutoff or CUTOFF)
     t_hit = np.full(n, np.inf)  # Sekunden, bis das Feuer die Kreuzung erreicht
     for h in sorted(zones, reverse=True):

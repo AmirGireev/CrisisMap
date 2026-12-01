@@ -41,8 +41,11 @@ def zones_east():
 
 
 @pytest.fixture(autouse=True)
-def keine_sperren(monkeypatch):
+def nur_beispieldaten(monkeypatch, tmp_path_factory):
+    # Die echten Straßen- und Sperrdateien auf dem Rechner dürfen die Tests nie beeinflussen
     monkeypatch.setattr(graph, 'CLOSURES_FILE', '/gibt/es/nicht.geojson')
+    monkeypatch.setattr(graph, 'ROADS_DIR', str(tmp_path_factory.mktemp('leer')))
+    graph._prepare.cache_clear()
 
 
 # Route
@@ -169,10 +172,8 @@ def test_kanten_mit_fahrzeit():
 @pytest.fixture
 def roads(tmp_path, monkeypatch):
     monkeypatch.setattr(graph, 'ROADS_DIR', str(tmp_path / 'roads'))
-    graph._load_tile.cache_clear()
     graph._prepare.cache_clear()
     yield tmp_path / 'roads'
-    graph._load_tile.cache_clear()
     graph._prepare.cache_clear()
 
 
@@ -183,7 +184,7 @@ def test_dateien_werden_gelesen_und_verbunden(roads):
     prepare_roads.save_tile((-32, 160), prepare_roads.build_arrays([
         way(2, [(12, -8.0, 39.8), (13, -7.99, 39.8), (14, -7.98, 39.8)])]))
     prep = graph._prepare(((-32, 159), (-32, 160)))
-    assert prep['n'] == 5 and len(prep['u']) == 8
+    assert prep['n'] == 5 and prep['csr'].nnz == 8
     zones = {0: box(-7.995, 39.79, -7.985, 39.81), 12: box(-7.995, 39.79, -7.97, 39.81)}
     r = graph._route(prep, (-7.99, 39.8), zones)
     assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] < -7.995
@@ -195,8 +196,8 @@ def test_doppelte_kanten_aus_ueberlappung_zaehlen_einmal(roads):
     prepare_roads.save_tile((-32, 159), arr)
     prepare_roads.save_tile((-32, 160), arr)
     prep = graph._prepare(((-32, 159), (-32, 160)))
-    assert prep['n'] == 2 and len(prep['u']) == 2
-    assert prep['t'][0] == pytest.approx(float(arr['t'][0]))
+    assert prep['n'] == 2 and prep['csr'].nnz == 2
+    assert prep['csr'].data.max() == pytest.approx(float(arr['t'][0]), rel=1e-5)
 
 
 def schreibe_pbf(path, nodes, ways):
@@ -231,7 +232,7 @@ def test_osm_datei_wird_zu_kacheln_und_orten(roads, tmp_path, monkeypatch):
     assert [p['name'] for p in places.get_places()] == ['Serta']
     assert not graph.missing_tiles(sorted(graph.land_tiles()))
     prep = graph._prepare(((-32, 159),))
-    assert prep['n'] == 6 and len(prep['u']) == 8
+    assert prep['n'] == 6 and prep['csr'].nnz == 8
     zones = {0: box(-8.002, 39.798, -7.985, 39.802), 12: box(-8.002, 39.79, -7.985, 39.81)}
     assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'dead_end'  # Nachbarkreuzung brennt schon
     zones = {0: box(-8.002, 39.798, -7.998, 39.802), 12: box(-8.002, 39.79, -7.999, 39.81)}
@@ -247,13 +248,13 @@ def test_ohne_strassendateien_klare_meldung(roads):
 
 def test_kaputte_strassendatei_gibt_meldung_statt_fehler(roads):
     roads.mkdir()
-    for t in graph.tiles_for((-8.1, 39.7, -7.9, 39.9)):
+    for t in graph.tiles_for(zones_east()[12].bounds):
         (roads / f'tile_{t[0]}_{t[1]}.npz').write_bytes(b'kein npz')
     assert graph.escape_route((LON, LAT), zones_east()) == {'state': 'unavailable'}
 
 
 def test_leere_kacheln_geben_keine_strasse(roads):
-    for t in graph.tiles_for((-8.1, 39.7, -7.9, 39.9)):
+    for t in graph.tiles_for(zones_east()[12].bounds):
         prepare_roads.save_tile(t, prepare_roads.build_arrays([]))
     assert graph.escape_route((LON, LAT), zones_east())['state'] == 'no_roads'
 
@@ -288,7 +289,6 @@ def test_route_in_unter_zwei_sekunden(roads):
     assert n > 30000
     zones = {0: box(-8.002, 39.798, -7.998, 39.802), 3: box(-8.03, 39.77, -7.97, 39.83),
              6: box(-8.06, 39.74, -7.94, 39.86), 12: box(-8.1, 39.7, -7.9, 39.9)}
-    graph._load_tile.cache_clear()
     graph._prepare.cache_clear()
     start = time.perf_counter()
     r = graph.escape_route((-8.0, 39.8), zones)  # kalt: Dateien lesen, Graph bauen, rechnen
@@ -478,6 +478,7 @@ def test_escape_fehler_gibt_meldung(tmp_db, monkeypatch):
 
 def test_escape_benutzt_vorberechnete_zonen(tmp_db, monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: [(20, 270)] * 24)
+    monkeypatch.setattr(places, 'check_places', lambda zones, now=None: {'state': 'ok', 'places': []})
     tmp_db.upsert([make_event('f', 'fire', LAT, LON, 5)])
     precompute.run()
     monkeypatch.setattr(services, 'build_forecast', lambda *a, **k: pytest.fail('neu gerechnet'))
