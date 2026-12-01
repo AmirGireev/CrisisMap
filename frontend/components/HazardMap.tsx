@@ -1,4 +1,4 @@
-// Live-Karte von Portugal mit Bränden, Erdbeben, Unwettern und einer zuschaltbaren Brand-Prognose.
+// Live-Karte von Portugal mit Bränden, Erdbeben, Unwettern, Brand-Prognose und Tier-Alarm.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
@@ -18,6 +18,22 @@ const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
 const HOURS = [0, 3, 6, 12];
 const HOUR_LABELS = ['Now', '+3 h', '+6 h', '+12 h'];
 
+type Species = { name: string; sightings: number; category: string };
+type WildlifeZone = { cluster: string; hours: number; level: string; incomplete: boolean;
+  species: Species[] };
+type Wildlife = { level: string; incomplete: boolean; zones: WildlifeZone[] };
+
+const LEVELS = [
+  { id: 'low', label: 'Low', color: '#74c0fc' },
+  { id: 'watch', label: 'Monitor', color: '#fab005' },
+  { id: 'critical', label: 'Critical', color: '#f76707' },
+  { id: 'highly_critical', label: 'Highly critical', color: '#c92a2a' },
+];
+const LEVEL_LABEL: Record<string, string> = Object.fromEntries(
+  [...LEVELS.map((l) => [l.id, l.label]), ['unknown', 'Unknown']]);
+const CATEGORY_LABEL: Record<string, string> = {
+  CR: 'critically endangered', EN: 'endangered', VU: 'vulnerable' };
+
 const LEGEND = [
   { color: '#e8590c', label: 'Wildfire hotspot (satellite)' },
   { color: '#1c7ed6', label: 'Earthquake' },
@@ -33,6 +49,9 @@ export default function HazardMap() {
   const [forecastOn, setForecastOn] = useState(false);
   const [hourIdx, setHourIdx] = useState(1);
   const [forecastNote, setForecastNote] = useState('');
+  // Tier-Ebene ist standardmäßig aus
+  const [wildlifeOn, setWildlifeOn] = useState(false);
+  const [wildlife, setWildlife] = useState<Wildlife | null>(null);
 
   useEffect(() => {
     const map = new MapLibreMap({
@@ -103,7 +122,12 @@ export default function HazardMap() {
         data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
-        paint: { 'fill-color': '#fa5252', 'fill-opacity': 0.15 } }, 'events');
+        paint: {
+          // Ohne Tier-Ebene bleibt die Zone rot, mit Tier-Ebene zeigt die Farbe die Stufe
+          'fill-color': ['match', ['coalesce', ['get', 'level'], 'none'],
+            'highly_critical', '#c92a2a', 'critical', '#f76707', 'watch', '#fab005',
+            'low', '#74c0fc', 'unknown', '#adb5bd', '#fa5252'],
+          'fill-opacity': 0.2 } }, 'events');
       map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
         paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } }, 'events');
@@ -143,32 +167,51 @@ export default function HazardMap() {
     }
   }, [ready, hourIdx]);
 
-  // Prognose nur laden, solange sie eingeschaltet ist
+  // Prognose (und Tiere) nur laden, solange sie eingeschaltet sind
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !forecastOn) return;
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch(`${API}/forecast`);
+        const res = await fetch(`${API}/${wildlifeOn ? 'wildlife' : 'forecast'}`);
         if (!res.ok) throw new Error(String(res.status));
-        const data = await res.json();
-        (map.getSource('zones') as GeoJSONSource).setData(data);
-        const n = new Set(data.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
-        if (alive) setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
+        const json = await res.json();
+        const geo = wildlifeOn ? json.geojson : json;
+        (map.getSource('zones') as GeoJSONSource).setData(geo);
+        const n = new Set(geo.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
+        if (!alive) return;
+        if (wildlifeOn) setWildlife(json);
+        setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
       } catch {
-        if (alive) setForecastNote('Forecast not available');
+        if (alive) setForecastNote(wildlifeOn ? 'Wildlife data not available' : 'Forecast not available');
       }
     };
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
-  }, [ready, forecastOn]);
+  }, [ready, forecastOn, wildlifeOn]);
+
+  // Alarm: hochkritische Zonen in irgendeinem Zeitraum
+  const alarmZones = wildlife ? wildlife.zones.filter((z) => z.level === 'highly_critical') : [];
+  const alarmFrom = alarmZones.length ? Math.min(...alarmZones.map((z) => z.hours)) : 0;
+  const alarmSpecies = [...new Set(alarmZones.flatMap((z) => z.species
+    .filter((x) => x.category === 'CR' || x.category === 'EN').map((x) => x.name)))];
+  const shown = wildlife ? wildlife.zones.filter((z) => z.hours === HOURS[hourIdx]) : [];
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
-      <div style={{ position: 'absolute', left: 12, bottom: 12, maxWidth: 300, padding: '10px 12px',
+      {alarmZones.length > 0 && (
+        <div role="alert" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)',
+          maxWidth: 560, padding: '10px 14px', background: '#c92a2a', color: '#fff', borderRadius: 8,
+          fontSize: 13, lineHeight: 1.4, boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>
+          <strong>Highly critical for wildlife.</strong>{' '}
+          Endangered species ({alarmSpecies.join(', ')}) may live in the possible fire zone{' '}
+          {alarmFrom === 0 ? 'now' : `within ${alarmFrom} h`}. Estimate from sighting data, not a live count.
+        </div>
+      )}
+      <div style={{ position: 'absolute', left: 12, bottom: 12, width: 300, maxHeight: '75vh', overflowY: 'auto', padding: '10px 12px',
         background: 'rgba(255,255,255,0.92)', color: '#212529', borderRadius: 8, fontSize: 12, colorScheme: 'light',
         lineHeight: 1.4, boxShadow: '0 1px 4px rgba(0,0,0,0.3)' }}>
         <strong>Portugal live map</strong>
@@ -179,7 +222,10 @@ export default function HazardMap() {
           </div>
         ))}
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, cursor: 'pointer' }}>
-          <input type="checkbox" checked={forecastOn} onChange={(e) => setForecastOn(e.target.checked)} />
+          <input type="checkbox" checked={forecastOn} onChange={(e) => {
+            setForecastOn(e.target.checked);
+            if (!e.target.checked) { setWildlifeOn(false); setWildlife(null); }
+          }} />
           Fire spread forecast (estimate)
         </label>
         {forecastOn && (
@@ -199,6 +245,40 @@ export default function HazardMap() {
               Possible zone (estimate)
             </div>
             <div style={{ marginTop: 2, color: '#495057' }}>{forecastNote} · Wind data: Open-Meteo</div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, cursor: 'pointer' }}>
+              <input type="checkbox" checked={wildlifeOn} onChange={(e) => {
+                setWildlifeOn(e.target.checked);
+                if (!e.target.checked) setWildlife(null);
+              }} />
+              Wildlife in danger zones (estimate)
+            </label>
+            {wildlifeOn && (
+              <div style={{ marginTop: 4 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px' }}>
+                  {LEVELS.map((l) => (
+                    <span key={l.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span style={{ width: 10, height: 10, background: l.color }} />{l.label}
+                    </span>
+                  ))}
+                </div>
+                {!wildlife && <div style={{ marginTop: 4, color: '#495057' }}>Loading wildlife data...</div>}
+                {shown.map((z, i) => (
+                  <div key={z.cluster + z.hours} style={{ marginTop: 6 }}>
+                    <strong>Fire cluster {i + 1}, {HOUR_LABELS[hourIdx]}: {LEVEL_LABEL[z.level] ?? z.level}</strong>
+                    {z.incomplete && <span style={{ color: '#e67700' }}> (data incomplete, still loading)</span>}
+                    {z.species.length === 0 && <div style={{ color: '#495057' }}>No threatened species recorded</div>}
+                    {z.species.map((x) => (
+                      <div key={x.name + x.category}>
+                        <em>{x.name}</em> · {x.sightings} sightings · {CATEGORY_LABEL[x.category] ?? x.category}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                <div style={{ marginTop: 4, color: '#495057' }}>
+                  Estimate from past sightings (GBIF, since 2015), not a live count.
+                </div>
+              </div>
+            )}
           </div>
         )}
         <div style={{ marginTop: 6, color: '#495057' }}>{status}</div>

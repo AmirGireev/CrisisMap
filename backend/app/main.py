@@ -1,4 +1,4 @@
-# Startpunkt der API mit /health, /events und /forecast.
+# Startpunkt der API mit /health, /events, /forecast und /wildlife.
 from contextlib import closing
 
 from fastapi import FastAPI
@@ -37,9 +37,24 @@ def events(type: str | None = None):
                        'severity': r['severity'], 'ts': r['ts']}} for r in rows]}
 
 
-@app.get('/forecast')
-def forecast():
+def load_fire_points():
     db.init()
     with closing(db.conn()) as c:
         rows = c.execute('SELECT * FROM events WHERE type=?', ('fire',)).fetchall()
-    return services.to_geojson(services.build_forecast([dict(r) for r in rows]))
+    return [dict(r) for r in rows]
+
+
+@app.get('/forecast')
+def forecast():
+    return services.to_geojson(services.build_forecast(load_fire_points()))
+
+
+@app.get('/wildlife')
+def wildlife():
+    res = services.assess(load_fire_points())
+    return {'level': services.overall_level(res),
+            'incomplete': any(r['incomplete'] for r in res),
+            'geojson': services.to_geojson(res),
+            'zones': [{'cluster': r['cluster'], 'hours': r['hours'], 'level': r['level'],
+                       'incomplete': r['incomplete'],
+                       'species': r['wildlife']['threatened_species'][:5]} for r in res]}

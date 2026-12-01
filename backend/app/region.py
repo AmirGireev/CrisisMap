@@ -38,6 +38,10 @@ def _raw_land():
     return rough
 
 
+def land_geometry():
+    return _raw_land()
+
+
 @functools.lru_cache(maxsize=1)
 def land():
     # Küstentoleranz ca. 2 km
