@@ -3,11 +3,15 @@ import json
 import os
 import sys
 
+from shapely import make_valid
 from shapely.geometry import mapping
 
 from app import region
 from app.protected import natura
 from app.region import BBOX_LAND
+
+MIN_LAND_SHARE = 0.5  # weniger Landanteil als das = Meeresgebiet
+COAST_MARGIN = 0.02  # Grad, Spielraum, weil die Küstenlinie grob ist
 
 
 def convert(src, dst=natura.FILE):
@@ -25,9 +29,12 @@ def convert(src, dst=natura.FILE):
             g = g[g[c].fillna(0) < 99]
     w, s, e, n = BBOX_LAND
     g = g.cx[w:e, s:n]
-    # Gebiete, die kein Land berühren (reines Meer), fallen weg
-    g = g[g.geometry.intersects(region.land_geometry())]
-    g = g.assign(geometry=g.geometry.simplify(0.001))
+    # Gebiete, die fast nur im Meer liegen, fallen weg, bei den anderen wird das Meer abgeschnitten
+    land = make_valid(region.land_geometry())
+    g = g.assign(geometry=g.geometry.make_valid())
+    g = g[g.geometry.intersection(land).area / g.geometry.area >= MIN_LAND_SHARE]
+    g = g.assign(geometry=g.geometry.intersection(land.buffer(COAST_MARGIN)).simplify(0.001))
+    g = g[~g.geometry.is_empty]
     code = col['SITECODE']
     name = col.get('SITENAME', code)
     kind = col.get('SITETYPE')

@@ -86,6 +86,23 @@ def test_natura_datei_umwandeln(tmp_path):
     assert feats[0]['properties'] == {'SITECODE': 'PTCON0001', 'SITENAME': 'Serra', 'SITETYPE': 'B'}
 
 
+def test_meeresgebiete_fallen_weg_und_kueste_wird_abgeschnitten(tmp_path):
+    import geopandas as gpd
+    g = gpd.GeoDataFrame({
+        'SITECODE': ['PT_LAND', 'PT_MEER', 'PT_KUESTE'], 'SITENAME': ['Land', 'Meer', 'Kueste']},
+        geometry=[box(-8.2, 39.7, -8.0, 39.9), box(-9.55, 40.0, -8.6, 40.1),
+                  box(-9.3, 40.0, -8.3, 40.1)], crs=4326)
+    src = tmp_path / 'e.gpkg'
+    g.to_file(src, driver='GPKG')
+    dst = tmp_path / 'pt.geojson'
+    assert prepare_natura.convert(str(src), str(dst)) == 2
+    from shapely.geometry import shape
+    feats = {f['properties']['SITECODE']: shape(f['geometry'])
+             for f in json.loads(dst.read_text(encoding='utf-8'))['features']}
+    assert sorted(feats) == ['PT_KUESTE', 'PT_LAND']
+    assert feats['PT_KUESTE'].bounds[0] > -9.0  # das Meer davor ist weg
+
+
 # Endpunkte
 def test_protected_ohne_datei(tmp_db, tmp_path, monkeypatch):
     monkeypatch.setattr(nat, 'FILE', str(tmp_path / 'fehlt.geojson'))
