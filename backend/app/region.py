@@ -63,3 +63,10 @@ def mask_geojson():
     hole = _raw_land().buffer(0.0003).simplify(0.0001)
     return {'type': 'Feature', 'properties': {},
             'geometry': mapping(box(*WORLD).difference(hole))}
+
+
+@functools.lru_cache(maxsize=1)
+def area_geojson():
+    # Portugal selbst, damit die Karte nur dortige Namen anzeigt
+    area = _raw_land().buffer(0.002).simplify(0.002)
+    return {'type': 'Feature', 'properties': {}, 'geometry': mapping(area)}

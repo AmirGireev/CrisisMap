@@ -1,11 +1,11 @@
-# Startpunkt der API mit /health und /events.
+# Startpunkt der API mit /health, /events und /forecast.
 from contextlib import closing
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-from app import db
+from app import db, services
 
 load_dotenv()
 
@@ -35,3 +35,11 @@ def events(type: str | None = None):
         'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
         'properties': {'id': r['id'], 'type': r['type'],
                        'severity': r['severity'], 'ts': r['ts']}} for r in rows]}
+
+
+@app.get('/forecast')
+def forecast():
+    db.init()
+    with closing(db.conn()) as c:
+        rows = c.execute('SELECT * FROM events WHERE type=?', ('fire',)).fetchall()
+    return services.to_geojson(services.build_forecast([dict(r) for r in rows]))

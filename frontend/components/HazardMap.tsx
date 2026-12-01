@@ -1,4 +1,4 @@
-// Live-Karte von Portugal mit Bränden, Erdbeben und Unwettern, die jede Minute neu lädt.
+// Live-Karte von Portugal mit Bränden, Erdbeben, Unwettern und einer zuschaltbaren Brand-Prognose.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
@@ -11,6 +11,12 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 // Gebiet (west, süd, ost, nord), gleich wie BBOX_SEA im Backend
 const AREA = [-13.0, 35.0, -5.5, 43.0];
+// Festland (west, süd, ost, nord), bestimmt den kleinsten erlaubten Zoom
+const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
+
+// Vorhersagezeitpunkte der Brand-Prognose (Stunden)
+const HOURS = [0, 3, 6, 12];
+const HOUR_LABELS = ['Now', '+3 h', '+6 h', '+12 h'];
 
 const LEGEND = [
   { color: '#e8590c', label: 'Wildfire hotspot (satellite)' },
@@ -20,7 +26,13 @@ const LEGEND = [
 
 export default function HazardMap() {
   const ref = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
   const [status, setStatus] = useState('Loading...');
+  const [ready, setReady] = useState(false);
+  // Prognose-Ebene ist standardmäßig aus
+  const [forecastOn, setForecastOn] = useState(false);
+  const [hourIdx, setHourIdx] = useState(1);
+  const [forecastNote, setForecastNote] = useState('');
 
   useEffect(() => {
     const map = new MapLibreMap({
@@ -28,25 +40,31 @@ export default function HazardMap() {
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [-8.0, 39.6],
       zoom: 6,
-      minZoom: 4,
       maxZoom: 12,
       renderWorldCopies: false,
     });
+    mapRef.current = map;
     let timer: ReturnType<typeof setInterval>;
     let alive = true;
 
-    // Gebiet plus halbe Fensterbreite/-höhe als Rand, so bleibt Portugal immer erreichbar
-    const limitPan = () => {
-      const b = map.getBounds();
-      const dx = (b.getEast() - b.getWest()) / 2;
-      const dy = (b.getNorth() - b.getSouth()) / 2;
-      map.setMaxBounds([[AREA[0] - dx, AREA[1] - dy], [AREA[2] + dx, AREA[3] + dy]]);
+    // Nur die Kartenmitte bleibt nahe Portugal, so beeinflusst es den Zoom nicht
+    const clampCenter = () => {
+      const c = map.getCenter();
+      const lng = Math.min(Math.max(c.lng, AREA[0] - 5), AREA[2] + 5);
+      const lat = Math.min(Math.max(c.lat, AREA[1] - 5), AREA[3] + 5);
+      if (lng !== c.lng || lat !== c.lat) map.setCenter([lng, lat]);
     };
-    map.on('zoomend', limitPan);
-    map.on('resize', limitPan);
+    map.on('move', clampCenter);
+
+    // Kleinster Zoom: Portugal soll das Fenster noch zu etwa 60 % füllen
+    const limitZoom = () => {
+      const cam = map.cameraForBounds(LAND, { padding: 80 });
+      if (cam?.zoom !== undefined) map.setMinZoom(Math.max(3.5, cam.zoom - 0.5));
+    };
+    limitZoom();
+    map.on('resize', limitZoom);
 
     map.on('load', () => {
-      limitPan();
       map.addSource('events', { type: 'geojson',
         data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
@@ -58,11 +76,38 @@ export default function HazardMap() {
           'circle-opacity': 0.8,
         },
       });
-      // Alles außer Portugal wird in Wasserfarbe überdeckt, Punkte liegen darüber
+      // Alles außer Portugal wird in Wasserfarbe überdeckt. Die Fläche liegt unter den
+      // Beschriftungen, die nur für Orte in Portugal gezeigt werden.
+      const layers = map.getStyle().layers;
+      const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
+      const firstId = layers[firstSymbol].id;
+      layers.slice(firstSymbol).filter((l) => l.type !== 'symbol' && l.id !== 'events')
+        .forEach((l) => map.moveLayer(l.id, firstId));
       map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
       map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
         'fill-color': map.getPaintProperty('water', 'fill-color') ?? '#9db9fa',
-        'fill-opacity': 1 } }, 'events');
+        'fill-opacity': 1 } }, firstId);
+      const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
+      labels.forEach((id) => map.setLayoutProperty(id, 'visibility', 'none'));
+      fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {
+        labels.forEach((id) => {
+          const old = map.getFilter(id);
+          const within = ['within', area.geometry];
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          map.setFilter(id, (old ? ['all', old, within] : within) as any);
+          map.setLayoutProperty(id, 'visibility', 'visible');
+        });
+      }).catch(() => {});
+      // Prognose-Zonen: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
+      map.addSource('zones', { type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
+        layout: { visibility: 'none' },
+        paint: { 'fill-color': '#fa5252', 'fill-opacity': 0.15 } }, 'events');
+      map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones',
+        layout: { visibility: 'none' },
+        paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } }, 'events');
+      setReady(true);
       const load = async () => {
         try {
           const res = await fetch(`${API}/events`);
@@ -77,14 +122,54 @@ export default function HazardMap() {
       load();
       timer = setInterval(load, 60_000);
     });
-    return () => { alive = false; clearInterval(timer); map.remove(); };
+    return () => { alive = false; clearInterval(timer); mapRef.current = null; map.remove(); };
   }, []);
+
+  // Prognose ein- oder ausblenden
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    for (const id of ['zones-possible', 'zones-core']) {
+      map.setLayoutProperty(id, 'visibility', forecastOn ? 'visible' : 'none');
+    }
+  }, [ready, forecastOn]);
+
+  // Zeitpunkt wählen
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    for (const [id, b] of [['zones-possible', 'possible'], ['zones-core', 'core']]) {
+      map.setFilter(id, ['all', ['==', ['get', 'hours'], HOURS[hourIdx]], ['==', ['get', 'band'], b]]);
+    }
+  }, [ready, hourIdx]);
+
+  // Prognose nur laden, solange sie eingeschaltet ist
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !forecastOn) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API}/forecast`);
+        if (!res.ok) throw new Error(String(res.status));
+        const data = await res.json();
+        (map.getSource('zones') as GeoJSONSource).setData(data);
+        const n = new Set(data.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
+        if (alive) setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
+      } catch {
+        if (alive) setForecastNote('Forecast not available');
+      }
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [ready, forecastOn]);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
       <div style={{ position: 'absolute', left: 12, bottom: 12, maxWidth: 300, padding: '10px 12px',
-        background: 'rgba(255,255,255,0.92)', color: '#212529', borderRadius: 8, fontSize: 12,
+        background: 'rgba(255,255,255,0.92)', color: '#212529', borderRadius: 8, fontSize: 12, colorScheme: 'light',
         lineHeight: 1.4, boxShadow: '0 1px 4px rgba(0,0,0,0.3)' }}>
         <strong>Portugal live map</strong>
         {LEGEND.map((l) => (
@@ -93,6 +178,29 @@ export default function HazardMap() {
             {l.label}
           </div>
         ))}
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={forecastOn} onChange={(e) => setForecastOn(e.target.checked)} />
+          Fire spread forecast (estimate)
+        </label>
+        {forecastOn && (
+          <div style={{ marginTop: 4 }}>
+            <input type="range" min={0} max={HOURS.length - 1} step={1} value={hourIdx}
+              onChange={(e) => setHourIdx(Number(e.target.value))} style={{ width: '100%' }}
+              aria-label="Forecast time" />
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              {HOUR_LABELS.map((l) => <span key={l}>{l}</span>)}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <span style={{ width: 10, height: 10, background: 'rgba(224,49,49,0.55)' }} />
+              Likely zone (estimate)
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <span style={{ width: 10, height: 10, background: 'rgba(250,82,82,0.3)' }} />
+              Possible zone (estimate)
+            </div>
+            <div style={{ marginTop: 2, color: '#495057' }}>{forecastNote} · Wind data: Open-Meteo</div>
+          </div>
+        )}
         <div style={{ marginTop: 6, color: '#495057' }}>{status}</div>
         <div style={{ marginTop: 6, color: '#495057' }}>
           Estimates only. Not an official warning: follow the fire service and civil protection.

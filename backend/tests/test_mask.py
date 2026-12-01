@@ -42,3 +42,17 @@ def test_datei_im_frontend_aktuell():
 
 def test_datei_klein():
     assert FILE.stat().st_size < 500_000
+
+
+def test_area_nur_portugal():
+    area = shape(make_mask.build_area()['geometry'])
+    for lat, lon in [(38.72, -9.14), (41.15, -8.61), (41.69, -8.83), (37.02, -7.93)]:
+        assert area.contains(Point(lon, lat))
+    for lat, lon in [(40.42, -3.70), (42.34, -7.86), (38.88, -6.97), (42.24, -8.72)]:
+        assert not area.contains(Point(lon, lat))
+
+
+def test_area_datei_aktuell():
+    f = Path(make_mask.OUT_AREA)
+    assert f.is_file(), 'Datei fehlt: py -m app.make_mask ausführen'
+    assert json.loads(f.read_text(encoding='utf-8')) == make_mask.build_area()

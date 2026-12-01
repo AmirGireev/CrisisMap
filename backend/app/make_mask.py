@@ -1,11 +1,12 @@
-# Schreibt die blaue Abdeck-Fläche (Welt ohne Portugal) als Datei für das Frontend.
+# Schreibt die Karten-Dateien (blaue Abdeck-Fläche und Portugal-Fläche) für das Frontend.
 import json
 import os
 
 from app import region
 
-OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'frontend', 'public',
-                   'portugal-mask.geojson')
+PUBLIC = os.path.join(os.path.dirname(__file__), '..', '..', 'frontend', 'public')
+OUT = os.path.join(PUBLIC, 'portugal-mask.geojson')
+OUT_AREA = os.path.join(PUBLIC, 'portugal-area.geojson')
 
 
 def _round(c):
@@ -14,18 +15,27 @@ def _round(c):
     return round(c, 5)
 
 
-def build():
-    f = region.mask_geojson()
+def _feature(f):
     g = f['geometry']
     return {'type': 'Feature', 'properties': {},
             'geometry': {'type': g['type'], 'coordinates': _round(g['coordinates'])}}
 
 
-def write(path=OUT):
-    with open(path, 'w', encoding='utf-8') as fh:
-        json.dump(build(), fh, separators=(',', ':'))
-    return path
+def build():
+    return _feature(region.mask_geojson())
+
+
+def build_area():
+    return _feature(region.area_geojson())
+
+
+def write():
+    for path, data in ((OUT, build()), (OUT_AREA, build_area())):
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, separators=(',', ':'))
+    return OUT, OUT_AREA
 
 
 if __name__ == '__main__':
-    print('Geschrieben:', os.path.abspath(write()))
+    for p in write():
+        print('Geschrieben:', os.path.abspath(p))
