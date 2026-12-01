@@ -75,7 +75,8 @@ def _sea_shadows(g):
     if len(west) > 1:
         shapes.append(Polygon([(w, west[0][1])] + west + [(w, west[-1][1])]))
     if len(south) > 1:
-        shapes.append(Polygon([(south[0][0], s)] + south + [(south[-1][0], s)]))
+        # Bis zum westlichen Rand verlängern, sonst fehlt das Meer im Südwesten
+        shapes.append(Polygon([(w, s), (w, south[0][1])] + south + [(south[-1][0], s)]))
     return unary_union(shapes).buffer(0.03) if shapes else Polygon()
 
 

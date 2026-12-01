@@ -9,6 +9,9 @@ setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url)
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
+// Gebiet (west, süd, ost, nord), gleich wie BBOX_SEA im Backend
+const AREA = [-13.0, 35.0, -5.5, 43.0];
+
 const LEGEND = [
   { color: '#e8590c', label: 'Wildfire hotspot (satellite)' },
   { color: '#1c7ed6', label: 'Earthquake' },
@@ -22,22 +25,28 @@ export default function HazardMap() {
   useEffect(() => {
     const map = new MapLibreMap({
       container: ref.current!,
-      // Schlichter Stil ist schneller und lässt die Punkte besser sichtbar werden
-      style: 'https://tiles.openfreemap.org/styles/positron',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [-8.0, 39.6],
       zoom: 6,
-      minZoom: 5,
-      maxZoom: 12,
-      maxBounds: [[-14.0, 34.0], [-4.5, 43.5]],
-      dragRotate: false,
-      pitchWithRotate: false,
+      // Muss größer als das Fenster sein, sonst lässt sich die Karte nicht verschieben
+      maxBounds: [[-30.0, 25.0], [10.0, 55.0]],
+      minZoom: 5.5,
     });
-    map.touchZoomRotate.disableRotation();
-    map.keyboard.disableRotation();
     let timer: ReturnType<typeof setInterval>;
     let alive = true;
 
+    // Gebiet plus halbe Fensterbreite/-höhe als Rand, so bleibt Portugal immer erreichbar
+    const limitPan = () => {
+      const b = map.getBounds();
+      const dx = (b.getEast() - b.getWest()) / 2;
+      const dy = (b.getNorth() - b.getSouth()) / 2;
+      map.setMaxBounds([[AREA[0] - dx, AREA[1] - dy], [AREA[2] + dx, AREA[3] + dy]]);
+    };
+    map.on('zoomend', limitPan);
+    map.on('resize', limitPan);
+
     map.on('load', () => {
+      limitPan();
       map.addSource('events', { type: 'geojson',
         data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
@@ -49,11 +58,11 @@ export default function HazardMap() {
           'circle-opacity': 0.8,
         },
       });
-      // Graue Fläche über allem außerhalb des Gebiets, Punkte liegen darüber
+      // Graue Fläche über allem außerhalb Portugals und des Küstenmeers
       map.addSource('mask', { type: 'geojson',
         data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'mask', type: 'fill', source: 'mask',
-        paint: { 'fill-color': '#343a40', 'fill-opacity': 1 } }, 'events');
+        paint: { 'fill-color': '#e9ecef', 'fill-opacity': 1 } }, 'events');
       fetch(`${API}/region`).then((r) => r.json()).then((d) => {
         (map.getSource('mask') as GeoJSONSource).setData(d);
       }).catch(() => {});
@@ -87,10 +96,6 @@ export default function HazardMap() {
             {l.label}
           </div>
         ))}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-          <span style={{ width: 10, height: 10, background: '#868e96', border: '1px solid #495057' }} />
-          Outside coverage area
-        </div>
         <div style={{ marginTop: 6, color: '#495057' }}>{status}</div>
         <div style={{ marginTop: 6, color: '#495057' }}>
           Estimates only. Not an official warning: follow the fire service and civil protection.

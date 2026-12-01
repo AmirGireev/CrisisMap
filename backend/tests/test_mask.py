@@ -19,7 +19,8 @@ def masked(lat, lon):
     ('Lissabon', 38.72, -9.14), ('Porto', 41.15, -8.61), ('Faro', 37.02, -7.93),
     ('Évora', 38.57, -7.91), ('Bragança', 41.81, -6.76),
     ('Atlantik West', 39.0, -11.5), ('Atlantik Süd', 36.5, -9.0),
-    ('Atlantik Nord-West', 41.5, -10.5),
+    ('Atlantik Nord-West', 41.5, -10.5), ('Gloria-Verwerfung', 36.0, -10.0),
+    ('Südwest-Ecke', 35.5, -12.5), ('Beben bei Sagres', 36.69, -9.78),
 ])
 def test_sichtbar(name, lat, lon):
     assert not masked(lat, lon), name
