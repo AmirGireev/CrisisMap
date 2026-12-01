@@ -93,6 +93,50 @@ def test_weit_weg_von_jeder_strasse():
     assert graph._route(prep, (-8.0, 40.5), zones_east())['state'] == 'no_roads'
 
 
+# Abstand zum Feuer: die Route soll nicht dicht am Brand vorbeiführen
+def netz_mit_zwei_ausgaengen(west=True, east=True):
+    # V in der Mitte. Osten: kurzer Weg dicht am Feuer vorbei. Westen: längerer Weg vom Feuer weg
+    nodes = {'V': (-8.00, 39.80), 'A': (-7.945, 39.80), 'A2': (-7.945, 39.83), 'S1': (-7.80, 39.83),
+             'B': (-8.05, 39.80), 'S2': (-8.30, 39.80)}
+    ids = {k: i for i, k in enumerate(nodes)}
+    edges = []
+    if east:
+        edges += [('V', 'A', 300), ('A', 'A2', 200), ('A2', 'S1', 100)]
+    if west:
+        edges += [('V', 'B', 700), ('B', 'S2', 800)]
+    u = [ids[a] for a, b, t in edges] + [ids[b] for a, b, t in edges]
+    v = [ids[b] for a, b, t in edges] + [ids[a] for a, b, t in edges]
+    t = [x for _, _, x in edges] * 2
+    return graph.make_prep([x for x, _ in nodes.values()], [y for _, y in nodes.values()], u, v, t)
+
+
+def zonen_am_feuer():
+    return {0: box(-7.93, 39.79, -7.91, 39.81), 3: box(-7.96, 39.78, -7.90, 39.84),
+            6: box(-8.02, 39.78, -7.88, 39.84), 12: box(-8.02, 39.78, -7.85, 39.84)}
+
+
+def test_route_meidet_die_naehe_des_feuers():
+    r = graph._route(netz_mit_zwei_ausgaengen(), (-8.0, 39.8), zonen_am_feuer())
+    assert r['state'] == 'ok'
+    assert r['line']['coordinates'][-1][0] < -8.0  # nach Westen, obwohl Osten kürzer wäre
+    assert r['minutes'] == pytest.approx(700 / 60, abs=0.1)  # echte Fahrzeit, nicht die Strafzeit
+    assert r['fire_km'] > 5
+
+
+def test_nur_der_weg_am_feuer_wird_trotzdem_gefunden_mit_abstand_angabe():
+    r = graph._route(netz_mit_zwei_ausgaengen(west=False), (-8.0, 39.8), zonen_am_feuer())
+    assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] > -8.0
+    assert r['fire_km'] == pytest.approx(1.3, abs=0.2)
+    assert r['minutes'] == pytest.approx(10.0, abs=0.1)
+
+
+def test_zu_langer_umweg_bleibt_begrenzt(monkeypatch):
+    # Der Weg nach Westen dauert 11,7 Minuten, erlaubt sind nur 10: dann bleibt der Weg am Feuer vorbei
+    monkeypatch.setattr(graph, 'CUTOFF', 10 * 60)
+    r = graph._route(netz_mit_zwei_ausgaengen(), (-8.0, 39.8), zonen_am_feuer())
+    assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] > -8.0
+
+
 # Gesperrte Bereiche
 def test_gesperrte_strasse_wird_umgangen(monkeypatch):
     prep, _ = make_prep()

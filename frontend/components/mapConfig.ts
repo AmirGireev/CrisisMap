@@ -67,12 +67,14 @@ export function leaveText(p: Place): string {
 export const fc = (features: object[]) => ({ type: 'FeatureCollection', features }) as never;
 
 export function describeEscape(r: { state: string; minutes?: number; slack_min?: number | null;
-  ready?: number; total?: number }) {
+  fire_km?: number | null }) {
   switch (r.state) {
     case 'ok':
       return `Safe route found: about ${r.minutes} min by car. ` + (r.slack_min == null
         ? 'The fire does not reach the route within 12 h.'
-        : `Tightest margin before the fire: ${r.slack_min} min.`) + ' Estimate.';
+        : `Tightest margin before the fire: ${r.slack_min} min.`)
+        + (r.fire_km == null ? '' : ` Closest approach to the fire: ${r.fire_km} km.`
+          + (r.fire_km < 1 ? ' Warning: this route passes very close to the fire.' : '')) + ' Estimate.';
     case 'safe': return 'This spot is outside the forecast fire zones.';
     case 'dead_end': return 'No safe route: the fire may cut off every road before you get out (estimate).';
     case 'no_roads': return 'No road found near this point.';

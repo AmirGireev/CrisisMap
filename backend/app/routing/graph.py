@@ -21,6 +21,8 @@ TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
 PAD = float(os.environ.get('ROUTE_PAD') or 0.3)  # Ausschnitt um die Zone, ca. 33 km
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
 CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
+NEAR_FIRE_KM = 1.5  # Straßen so nah am aktuellen Feuer sind sehr unbeliebt
+NEAR_FIRE_FACTOR = 8.0
 
 
 # Kacheln
@@ -142,8 +144,25 @@ def _nearest(prep, lon, lat):
     return int(np.argmin(((prep['xs'] - lon) * cos) ** 2 + (prep['ys'] - lat) ** 2))
 
 
+def _real_times(csr, path):
+    # Echte Fahrzeit (Sekunden) bis zu jeder Kreuzung des Weges
+    t = [0.0]
+    for a, b in zip(path, path[1:]):
+        lo, hi = csr.indptr[a], csr.indptr[a + 1]
+        t.append(t[-1] + csr.data[lo + np.searchsorted(csr.indices[lo:hi], b)])
+    return np.array(t)
+
+
+def _fire_km(fire, coords):
+    # Kleinster Abstand der Route zum aktuellen Brandgebiet in km (grob, mit Breitenkorrektur)
+    cos = math.cos(math.radians(coords[0][1]))
+    scale = lambda g: shapely.transform(g, lambda c: c * np.array([cos, 1.0]))
+    return round(111.2 * scale(fire).distance(scale(shapely.LineString(coords))), 1)
+
+
 def _route(prep, start, zones, cutoff=None):
     xs, ys, n, csr = prep['xs'], prep['ys'], prep['n'], prep['csr']
+    cutoff = cutoff or CUTOFF
     s = _nearest(prep, start[0], start[1])
     if km_between(start[0], start[1], xs[s], ys[s]) > MAX_SNAP_KM:
         return {'state': 'no_roads'}
@@ -157,28 +176,34 @@ def _route(prep, start, zones, cutoff=None):
     if closed is not None:
         gone |= shapely.contains_xy(closed, xs, ys)
     gone[s] = False
-    # Kanten an gesperrten Kreuzungen bekommen unendliche Fahrzeit, die Matrix selbst bleibt unverändert
-    data = csr.data.copy()
-    data[gone[prep['row']] | gone[csr.indices]] = np.inf
-    dist, pred = dijkstra(csr_matrix((data, csr.indices, csr.indptr), shape=(n, n)), directed=True, indices=s, return_predecessors=True,
-                          limit=cutoff or CUTOFF)
-    t_hit = np.full(n, np.inf)  # Sekunden, bis das Feuer die Kreuzung erreicht
+    # Sekunden, bis das Feuer die Kreuzung erreicht, und ein Aufschlag auf die Fahrzeit:
+    # je früher das Feuer kommt und je näher am Brand, desto "teurer", so führt die Route vom Feuer weg
+    t_hit = np.full(n, np.inf)
+    mult = np.ones(n)
     for h in sorted(zones, reverse=True):
         t_hit[inside[h]] = h * 3600
+        mult[inside[h]] = 1 + 9 / h if h > 0 else 10.0
+    near = shapely.contains_xy(zones[hmin].buffer(NEAR_FIRE_KM / 111.2), xs, ys) & ~inside[hmin]
+    mult[near] = np.maximum(mult[near], NEAR_FIRE_FACTOR)
+    data = csr.data * ((mult[prep['row']] + mult[csr.indices]) / 2)
+    data[gone[prep['row']] | gone[csr.indices]] = np.inf
+    dist, pred = dijkstra(csr_matrix((data, csr.indices, csr.indptr), shape=(n, n)), directed=True,
+                          indices=s, return_predecessors=True, limit=cutoff * float(mult.max()))
     cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist))[0]
-    for target in cand[np.argsort(dist[cand], kind='stable')][:300]:
+    for target in cand[np.argsort(dist[cand], kind='stable')][:500]:
         path = [int(target)]
         while path[-1] != s:
             path.append(int(pred[path[-1]]))
         path.reverse()
-        margin = t_hit[path] - dist[path]
-        if np.all(margin >= 0):
+        real = _real_times(csr, path)
+        margin = t_hit[path] - real
+        if real[-1] <= cutoff and np.all(margin >= 0):
             finite = margin[np.isfinite(margin)]
-            return {'state': 'ok',
-                    'line': {'type': 'LineString',
-                             'coordinates': [(float(xs[i]), float(ys[i])) for i in path]},
-                    'minutes': round(float(dist[target]) / 60, 1),
-                    'slack_min': round(float(finite.min()) / 60, 1) if len(finite) else None}
+            coords = [(float(xs[i]), float(ys[i])) for i in path]
+            return {'state': 'ok', 'line': {'type': 'LineString', 'coordinates': coords},
+                    'minutes': round(float(real[-1]) / 60, 1),
+                    'slack_min': round(float(finite.min()) / 60, 1) if len(finite) else None,
+                    'fire_km': _fire_km(zones[hmin], coords) if len(coords) > 1 else 0.0}
     return {'state': 'dead_end'}
 
 

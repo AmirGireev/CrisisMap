@@ -37,6 +37,7 @@ export interface Route {
   state: 'ok' | 'safe' | 'dead_end' | 'no_roads' | 'unavailable' | 'outside' | 'no_fire';
   minutes: number | null;
   slack_min: number | null;
+  fire_km: number | null;
   line: Geometry | null;
   estimate: true;
 }

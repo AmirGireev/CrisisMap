@@ -70,6 +70,7 @@ class Route(Strict):
     state: Literal['ok', 'safe', 'dead_end', 'no_roads', 'unavailable', 'outside', 'no_fire']
     minutes: float | None = Field(default=None, ge=0)
     slack_min: float | None = None
+    fire_km: float | None = Field(default=None, ge=0)
     line: dict | None = None
     estimate: Literal[True] = True
 
