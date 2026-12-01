@@ -22,11 +22,18 @@ export default function HazardMap() {
   useEffect(() => {
     const map = new MapLibreMap({
       container: ref.current!,
-      style: 'https://tiles.openfreemap.org/styles/liberty',
+      // Schlichter Stil ist schneller und lässt die Punkte besser sichtbar werden
+      style: 'https://tiles.openfreemap.org/styles/positron',
       center: [-8.0, 39.6],
       zoom: 6,
-      maxBounds: [[-13.0, 35.0], [-5.5, 43.0]],
+      minZoom: 5,
+      maxZoom: 12,
+      maxBounds: [[-14.0, 34.0], [-4.5, 43.5]],
+      dragRotate: false,
+      pitchWithRotate: false,
     });
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
     let timer: ReturnType<typeof setInterval>;
     let alive = true;
 
@@ -42,6 +49,14 @@ export default function HazardMap() {
           'circle-opacity': 0.8,
         },
       });
+      // Graue Fläche über allem außerhalb des Gebiets, Punkte liegen darüber
+      map.addSource('mask', { type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'mask', type: 'fill', source: 'mask',
+        paint: { 'fill-color': '#343a40', 'fill-opacity': 1 } }, 'events');
+      fetch(`${API}/region`).then((r) => r.json()).then((d) => {
+        (map.getSource('mask') as GeoJSONSource).setData(d);
+      }).catch(() => {});
       const load = async () => {
         try {
           const res = await fetch(`${API}/events`);
@@ -72,6 +87,10 @@ export default function HazardMap() {
             {l.label}
           </div>
         ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+          <span style={{ width: 10, height: 10, background: '#868e96', border: '1px solid #495057' }} />
+          Outside coverage area
+        </div>
         <div style={{ marginTop: 6, color: '#495057' }}>{status}</div>
         <div style={{ marginTop: 6, color: '#495057' }}>
           Estimates only. Not an official warning: follow the fire service and civil protection.
