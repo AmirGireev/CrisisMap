@@ -21,8 +21,11 @@ TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
 PAD = float(os.environ.get('ROUTE_PAD') or 0.3)  # Ausschnitt um die Zone, ca. 33 km
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
 CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
+START_M = 250  # auch Kreuzungen bis so nah am Klick (Meter) kommen als Start in Frage
+START_K = 8
+ACCESS_MS = 10  # m/s vom Klick bis zur Straße
 NEAR_FIRE_KM = 1.5  # Straßen so nah am aktuellen Feuer sind sehr unbeliebt
-NEAR_FIRE_FACTOR = 8.0
+NEAR_FIRE_PEAK = 15.0  # Aufschlag direkt am Feuer, nimmt bis NEAR_FIRE_KM auf 1 ab
 
 
 # Kacheln
@@ -138,10 +141,15 @@ def km_between(lon1, lat1, lon2, lat2):
     return 2 * 6371 * math.asin(math.sqrt(h))
 
 
-def _nearest(prep, lon, lat):
-    # Nächste Kreuzung, einfach über alle Punkte (Millisekunden, kein Suchbaum nötig)
-    cos = math.cos(math.radians(lat))
-    return int(np.argmin(((prep['xs'] - lon) * cos) ** 2 + (prep['ys'] - lat) ** 2))
+def _starts(prep, lon, lat):
+    # Die nächsten Kreuzungen um den Klick (Meter): nicht nur die eine nächste, sie kann eine Einbahn-Rampe sein
+    d = np.hypot((prep['xs'] - lon) * math.cos(math.radians(lat)) * 111320.0, (prep['ys'] - lat) * 110570.0)
+    k = min(START_K, len(d))
+    idx = np.argpartition(d, k - 1)[:k]
+    idx = idx[np.argsort(d[idx])]
+    idx = idx[d[idx] <= max(START_M, d[idx[0]])]
+    order = np.argsort(idx)
+    return idx[order].astype(np.int32), d[idx][order]
 
 
 def _real_times(csr, path):
@@ -163,19 +171,20 @@ def _fire_km(fire, coords):
 def _route(prep, start, zones, cutoff=None):
     xs, ys, n, csr = prep['xs'], prep['ys'], prep['n'], prep['csr']
     cutoff = cutoff or CUTOFF
-    s = _nearest(prep, start[0], start[1])
-    if km_between(start[0], start[1], xs[s], ys[s]) > MAX_SNAP_KM:
+    starts, meters = _starts(prep, start[0], start[1])
+    s = int(starts[np.argmin(meters)])
+    if meters.min() / 1000 > MAX_SNAP_KM:
         return {'state': 'no_roads'}
     hmin, hmax = min(zones), max(zones)
     inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
     if not inside[hmax][s]:
         return {'state': 'safe'}
-    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg (der Start bleibt)
+    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg (die Startkreuzungen bleiben)
     gone = inside[hmin].copy()
     closed = closures()
     if closed is not None:
         gone |= shapely.contains_xy(closed, xs, ys)
-    gone[s] = False
+    gone[starts] = False
     # Sekunden, bis das Feuer die Kreuzung erreicht, und ein Aufschlag auf die Fahrzeit:
     # je früher das Feuer kommt und je näher am Brand, desto "teurer", so führt die Route vom Feuer weg
     t_hit = np.full(n, np.inf)
@@ -183,23 +192,30 @@ def _route(prep, start, zones, cutoff=None):
     for h in sorted(zones, reverse=True):
         t_hit[inside[h]] = h * 3600
         mult[inside[h]] = 1 + 9 / h if h > 0 else 10.0
-    near = shapely.contains_xy(zones[hmin].buffer(NEAR_FIRE_KM / 111.2), xs, ys) & ~inside[hmin]
-    mult[near] = np.maximum(mult[near], NEAR_FIRE_FACTOR)
+    near = np.where(shapely.contains_xy(zones[hmin].buffer(NEAR_FIRE_KM / 111.2), xs, ys) & ~inside[hmin])[0]
+    if len(near):
+        km = 111.2 * shapely.distance(zones[hmin], shapely.points(xs[near], ys[near]))
+        mult[near] = np.maximum(mult[near], 1 + (NEAR_FIRE_PEAK - 1) * np.clip(1 - km / NEAR_FIRE_KM, 0, 1))
     data = csr.data * ((mult[prep['row']] + mult[csr.indices]) / 2)
     data[gone[prep['row']] | gone[csr.indices]] = np.inf
-    dist, pred = dijkstra(csr_matrix((data, csr.indices, csr.indptr), shape=(n, n)), directed=True,
-                          indices=s, return_predecessors=True, limit=cutoff * float(mult.max()))
-    cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist))[0]
+    # Ein gedachter Startpunkt (Knoten n) führt zu den Startkreuzungen, je weiter weg, desto teurer
+    access = meters / ACCESS_MS
+    graph = csr_matrix((np.concatenate([data, access * mult[starts]]),
+                        np.concatenate([csr.indices, starts]),
+                        np.append(csr.indptr, csr.indptr[-1] + len(starts))), shape=(n + 1, n + 1))
+    dist, pred = dijkstra(graph, directed=True, indices=n, return_predecessors=True,
+                          limit=cutoff * float(mult.max()))
+    cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist[:n]))[0]
     for target in cand[np.argsort(dist[cand], kind='stable')][:500]:
         path = [int(target)]
-        while path[-1] != s:
+        while path[-1] != n:
             path.append(int(pred[path[-1]]))
-        path.reverse()
-        real = _real_times(csr, path)
-        margin = t_hit[path] - real
+        nodes = path[::-1][1:]
+        real = access[starts == nodes[0]][0] + _real_times(csr, nodes)
+        margin = t_hit[nodes] - real
         if real[-1] <= cutoff and np.all(margin >= 0):
             finite = margin[np.isfinite(margin)]
-            coords = [(float(xs[i]), float(ys[i])) for i in path]
+            coords = [(float(xs[i]), float(ys[i])) for i in nodes]
             return {'state': 'ok', 'line': {'type': 'LineString', 'coordinates': coords},
                     'minutes': round(float(real[-1]) / 60, 1),
                     'slack_min': round(float(finite.min()) / 60, 1) if len(finite) else None,

@@ -137,6 +137,31 @@ def test_zu_langer_umweg_bleibt_begrenzt(monkeypatch):
     assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] > -8.0
 
 
+def test_start_auch_an_benachbarter_kreuzung_statt_einbahn_rampe():
+    # Die nächste Kreuzung T ist eine Einbahn-Rampe zum Feuer hin, 67 m weiter nördlich liegt U mit freiem Weg nach Westen
+    nodes = {'T': (-8.0, 39.8), 'F1': (-7.97, 39.8), 'F2': (-7.90, 39.8), 'U': (-8.0, 39.8006), 'W1': (-8.05, 39.8006)}
+    ids = {k: i for i, k in enumerate(nodes)}
+    edges = [('T', 'F1', 120, True), ('F1', 'F2', 200, False), ('U', 'W1', 600, False)]
+    u, v, t = [], [], []
+    for a, b, sec, one_way in edges:
+        u.append(ids[a]), v.append(ids[b]), t.append(sec)
+        if not one_way:
+            u.append(ids[b]), v.append(ids[a]), t.append(sec)
+    prep = graph.make_prep([x for x, _ in nodes.values()], [y for _, y in nodes.values()], u, v, t)
+    zones = {0: box(-7.965, 39.795, -7.945, 39.805), 3: box(-7.99, 39.79, -7.94, 39.81),
+             6: box(-8.02, 39.78, -7.93, 39.82), 12: box(-8.02, 39.78, -7.93, 39.82)}
+    r = graph._route(prep, (-8.0, 39.8), zones)
+    assert r['state'] == 'ok'
+    assert r['line']['coordinates'][0][1] == pytest.approx(39.8006, abs=1e-4)  # Start an U
+    assert r['line']['coordinates'][-1][0] < -8.0 and r['fire_km'] > 2
+
+
+def test_start_weit_von_jeder_kreuzung_nimmt_nur_die_naechste():
+    prep, _ = make_prep()
+    starts, meters = graph._starts(prep, -8.0, LAT)
+    assert starts.tolist() == [0] and meters[0] == pytest.approx(0, abs=1)
+
+
 # Gesperrte Bereiche
 def test_gesperrte_strasse_wird_umgangen(monkeypatch):
     prep, _ = make_prep()

@@ -47,7 +47,7 @@ export const EVENT_TYPES: { id: string; key: 'fire' | 'quake' | 'storm'; color: 
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storm alerts (GDACS)', short: 'Storm alert' },
 ];
 
-export const PROTECTED_COLOR = '#ae3ec9';
+export const PROTECTED_COLOR = '#1b7a3a';
 
 export const PLACE_COLOR: Record<string, string> = {
   red: '#c92a2a', orange: '#f76707', green: '#2b8a3e', unknown: '#868e96' };

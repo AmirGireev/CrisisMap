@@ -118,15 +118,28 @@ export default function HazardMap() {
           });
         }).catch(() => {});
 
-        // Schutzgebiete (Natura 2000)
+        // Schutzgebiete (Natura 2000): schräge Streifen, damit sie sich vom einfarbigen Wald abheben
+        const hatch = document.createElement('canvas');
+        hatch.width = hatch.height = 32;
+        const g = hatch.getContext('2d')!;
+        g.fillStyle = 'rgba(27, 122, 58, 0.12)';
+        g.fillRect(0, 0, 32, 32);
+        g.strokeStyle = 'rgba(27, 122, 58, 0.6)';
+        g.lineWidth = 2.5;
+        for (const o of [0]) {
+          g.beginPath();
+          g.moveTo(o, 32);
+          g.lineTo(o + 32, 0);
+          g.stroke();
+        }
+        map.addImage('protected-hatch', g.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
         map.addSource('protected', { type: 'geojson', data: fc([]) });
         map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected',
           layout: { visibility: 'none' },
-          paint: { 'fill-color': PROTECTED_COLOR, 'fill-opacity': 0.16 } });
+          paint: { 'fill-pattern': 'protected-hatch' } });
         map.addLayer({ id: 'protected-line', type: 'line', source: 'protected',
           layout: { visibility: 'none' },
-          paint: { 'line-color': PROTECTED_COLOR, 'line-width': 2.2, 'line-opacity': 1,
-          'line-dasharray': [3, 1.5] } });
+          paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 } });
         // Prognose-Zonen: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
         map.addSource('zones', { type: 'geojson', data: fc([]) });
         map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
