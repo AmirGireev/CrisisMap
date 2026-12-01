@@ -82,9 +82,6 @@ export default function LayerPanel(p: Props) {
               onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0} />
           ))}
           <Row label="Group nearby points" checked={on.group} onChange={(v) => set('group', v)} />
-          {on.group && <div className={`${styles.note} ${styles.sub}`}>
-            Numbers show grouped points. Zoom in or click a group to split it.
-          </div>}
         </div>
 
         <div className={styles.section}>

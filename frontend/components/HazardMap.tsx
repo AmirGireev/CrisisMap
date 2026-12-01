@@ -333,7 +333,8 @@ export default function HazardMap() {
     if (!on.escape && map && ready) (map.getSource('route') as GeoJSONSource).setData(fc([]));
   }, [ready, on.escape]);
 
-  // Orts-Warnungen laden, solange sie eingeschaltet sind
+  // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern
+  const fireCount = counts.fire ?? 0;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -341,7 +342,7 @@ export default function HazardMap() {
     let alive = true;
     let t: ReturnType<typeof setTimeout>;
     const load = async () => {
-      let next = 120_000;
+      let next = 60_000;
       try {
         const res = await fetch(`${API}/warnings`);
         if (!res.ok) throw new Error(String(res.status));
@@ -367,7 +368,7 @@ export default function HazardMap() {
     };
     load();
     return () => { alive = false; clearTimeout(t); };
-  }, [ready, on.warn]);
+  }, [ready, on.warn, fireCount]);
 
   // Schutzgebiete einmal laden, wenn die Ebene zum ersten Mal an ist
   useEffect(() => {
