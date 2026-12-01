@@ -1,10 +1,13 @@
-# Holt aktuelle Erdbeben aus dem USGS-Dienst für Portugal und das Küstenmeer.
-import httpx
+# Holt aktuelle Erdbeben (USGS) für Portugal und das Küstenmeer, gültig 7 Tage.
 from datetime import datetime, timedelta, timezone
 
+import httpx
+
+from app.ingest.common import build, clean
 from app.region import BBOX_SEA, in_sea_box
 
 URL = 'https://earthquake.usgs.gov/fdsnws/event/1/query'
+VALID = timedelta(days=7)
 
 
 def fetch(hours=24, min_mag=2.5):
@@ -21,11 +24,13 @@ def fetch(hours=24, min_mag=2.5):
             lon, lat, depth = f['geometry']['coordinates'][:3]
             lat, lon = float(lat), float(lon)
             p = f['properties']
-            ev = {'id': 'usgs-' + str(f['id']), 'type': 'earthquake', 'lat': lat, 'lon': lon,
-                  'severity': float(p.get('mag') or 0), 'ts': str(p['time']),
-                  'props': {'place': p.get('place'), 'depth_km': depth}}
-        except (KeyError, TypeError, ValueError):
+            ts = datetime.fromtimestamp(float(p['time']) / 1000, timezone.utc)
+            ev = build(id='usgs-' + clean(f['id'], 100), type='earthquake', lat=lat, lon=lon,
+                       severity=float(p.get('mag') or 0), ts=ts, valid_until=ts + VALID,
+                       source='USGS', props={'place': clean(p.get('place') or ''),
+                                             'depth_km': float(depth)})
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
             continue
-        if in_sea_box(lat, lon):
+        if ev and in_sea_box(lat, lon):
             out.append(ev)
     return out

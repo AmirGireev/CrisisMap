@@ -1,11 +1,15 @@
-# Holt Brand-Hotspots der NASA (FIRMS) und behält nur Punkte auf dem Festland.
+# Holt Brand-Hotspots der NASA (FIRMS), nur an Land in Portugal, gültig 48 Stunden.
 import csv
 import io
 import os
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
+from app.ingest.common import build, clean
 from app.region import BBOX_LAND, bbox_str, in_land
+
+VALID = timedelta(hours=48)
 
 
 def fetch(days=1):
@@ -25,12 +29,16 @@ def fetch(days=1):
     for row in reader:
         try:
             lat, lon = float(row['latitude']), float(row['longitude'])
-            d, t = row['acq_date'], row['acq_time']
+            d, t = row['acq_date'], row['acq_time'].zfill(4)
+            ts = datetime.strptime(f'{d} {t}', '%Y-%m-%d %H%M').replace(tzinfo=timezone.utc)
             frp = float(row['frp'])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if not in_land(lat, lon):
             continue
-        out.append({'id': f'firms-{lat}-{lon}-{d}-{t}', 'type': 'fire',
-                    'lat': lat, 'lon': lon, 'severity': frp, 'ts': f'{d} {t}'})
+        ev = build(id=f'firms-{lat}-{lon}-{d}-{t}', type='fire', lat=lat, lon=lon, severity=frp,
+                   ts=ts, valid_until=ts + VALID, source='NASA FIRMS',
+                   props={'confidence': clean(row.get('confidence', ''), 20)})
+        if ev:
+            out.append(ev)
     return out

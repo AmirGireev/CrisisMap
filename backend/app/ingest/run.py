@@ -1,8 +1,8 @@
-# Holt alle Datenquellen und speichert die Ereignisse in der Datenbank.
+# Holt alle Datenquellen, speichert die Ereignisse und räumt abgelaufene auf.
 from dotenv import load_dotenv
 
 from app import db
-from app.ingest import firms, storms, usgs
+from app.ingest import firms, gdacs, usgs
 
 load_dotenv()
 
@@ -10,13 +10,18 @@ load_dotenv()
 def run():
     db.init()
     counts = {}
-    for src in (usgs, firms, storms):
+    for src in (usgs, firms, gdacs):
         name = src.__name__.rsplit('.', 1)[-1]
         try:
-            counts[name] = db.upsert(src.fetch())
+            events = src.fetch()
+            counts[name] = db.upsert(events)
+            if hasattr(src, 'SOURCE'):
+                # Quelle führt Meldungen als aktiv: was dort fehlt, verschwindet hier sofort
+                db.sync_source(src.SOURCE, [e.id for e in events])
         except Exception as e:
             counts[name] = None
             print('Fehler bei', name, '-', type(e).__name__, e)
+    counts['abgelaufen_entfernt'] = db.purge_expired()
     print('Gespeichert:', counts)
     return counts
 

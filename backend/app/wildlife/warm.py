@@ -1,21 +1,19 @@
-# Füllt den Tier-Zwischenspeicher vorab für alle Rasterzellen, die Portugal berühren.
-
-from app import db, region
-from app.wildlife import gbif
+# Füllt den Tier-Zwischenspeicher vorab für alle Quadrate, die ein Schutzgebiet berühren.
+from app import db
+from app.wildlife import gbif, habitat
 
 CHUNK = 60
 
 
-def land_cells():
-    return gbif.zone_cells(region.land_geometry())
-
-
 def run():
     db.init()
-    cells = land_cells()
-    print('Zellen mit Land:', len(cells))
+    cells = habitat.target_cells()
+    if not cells:
+        print('Keine Natura-2000-Datei gefunden, siehe app.wildlife.prepare_natura.')
+        return 0
+    print('Quadrate an Schutzgebieten:', len(cells))
     while True:
-        known = gbif._cached(cells)
+        known = gbif.cached_many(cells)
         missing = [c for c in cells if c not in known]
         print(f'Fertig: {len(known)} von {len(cells)}')
         if not missing:

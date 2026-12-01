@@ -1,4 +1,4 @@
-# Holt Tier-Sichtungen von GBIF pro Rasterzelle, merkt sie sich in SQLite und bewertet Zonen.
+# Holt Sichtungen stark gefährdeter Säugetiere und Reptilien von GBIF pro Rasterzelle und merkt sie sich in SQLite.
 import json
 import math
 import time
@@ -12,12 +12,20 @@ from shapely.geometry.polygon import orient
 from app import db
 
 URL = 'https://api.gbif.org/v1/occurrence/search'
-CATS = ('CR', 'EN', 'VU')  # vom Aussterben bedroht, stark gefährdet, gefährdet
-# Häufig und überall, würde sonst bei jedem Brand den höchsten Alarm auslösen
-IGNORED = {'Oryctolagus cuniculus'}
+CATS = ('CR', 'EN')  # vom Aussterben bedroht, stark gefährdet
+# GBIF-Klassen: Säugetiere und Reptilien (Echsen und Schlangen, Schildkröten)
+CLASS_KEYS = (359, 358, 11592253, 11418114)
+MIN_SIGHTINGS = 5  # so viele Sichtungen braucht eine Art pro Quadrat, damit es zählt
+# Nicht heimisch oder überall häufig, würde sonst falsche Alarme auslösen
+IGNORED = {
+    'Oryctolagus cuniculus',  # Wildkaninchen, stark gefährdet, aber überall
+    'Balaenoptera musculus', 'Balaenoptera borealis', 'Balaenoptera physalus',
+    'Eubalaena glacialis',  # Wale, leben im Meer
+    'Mauremys sinensis', 'Mauremys reevesii', 'Centrochelys sulcata',  # ausgesetzte Haustiere
+}
 TTL_DAYS = 30
 MAX_FETCH = 60  # neue Zellen pro Anfrage, der Rest kommt beim nächsten Mal
-WORKERS = 6
+WORKERS = 8
 
 
 def cell_box(ix, iy):
@@ -50,7 +58,7 @@ def summarize(ix, iy):
     # GBIF will die Fläche gegen den Uhrzeigersinn
     base = {'geometry': orient(cell_box(ix, iy), 1.0).wkt, 'hasCoordinate': 'true',
             'hasGeospatialIssue': 'false', 'occurrenceStatus': 'PRESENT', 'country': 'PT',
-            'kingdomKey': 1, 'year': '2015,2026', 'limit': 0}
+            'kingdomKey': 1, 'classKey': list(CLASS_KEYS), 'year': '2015,2026', 'limit': 0}
     first = _get({**base, 'facet': 'iucnRedListCategory', 'facetLimit': 20})
     by_cat = _facet(first)
     species = []
@@ -67,13 +75,9 @@ def summarize(ix, iy):
             'threatened_species': species}
 
 
-def classify(summary):
-    cat = summary['by_category']
-    if cat.get('CR', 0) or cat.get('EN', 0):
-        return 'highly_critical'
-    if cat.get('VU', 0):
-        return 'critical'
-    return 'watch' if summary['total_sightings'] else 'low'
+def qualifying(summary):
+    # Arten mit genug Sichtungen in dieser Zelle
+    return [x for x in summary['threatened_species'] if x['sightings'] >= MIN_SIGHTINGS]
 
 
 def merge(sums):
@@ -94,7 +98,7 @@ def merge(sums):
 # Zwischenspeicher
 def _init():
     with closing(db.conn()) as c, c:
-        c.execute('''CREATE TABLE IF NOT EXISTS wildlife_cells (
+        c.execute('''CREATE TABLE IF NOT EXISTS wildlife_v2 (
             ix INTEGER, iy INTEGER, data TEXT, ts REAL, PRIMARY KEY (ix, iy))''')
 
 
@@ -104,16 +108,30 @@ def _cached(cells):
     out = {}
     with closing(db.conn()) as c:
         for ix, iy in cells:
-            row = c.execute('SELECT data FROM wildlife_cells WHERE ix=? AND iy=? AND ts>?',
+            row = c.execute('SELECT data FROM wildlife_v2 WHERE ix=? AND iy=? AND ts>?',
                             (ix, iy, limit)).fetchone()
             if row:
                 out[(ix, iy)] = json.loads(row['data'])
     return out
 
 
+def cached_many(cells):
+    # Alle gespeicherten Zellen auf einmal lesen (schneller als einzeln)
+    _init()
+    wanted = set(cells)
+    limit = time.time() - TTL_DAYS * 86400
+    out = {}
+    with closing(db.conn()) as c:
+        for row in c.execute('SELECT ix, iy, data FROM wildlife_v2 WHERE ts>?', (limit,)):
+            if (row['ix'], row['iy']) in wanted:
+                out[(row['ix'], row['iy'])] = json.loads(row['data'])
+    return out
+
+
 def _store(cell, summary):
+    _init()
     with closing(db.conn()) as c, c:
-        c.execute('INSERT OR REPLACE INTO wildlife_cells VALUES (?,?,?,?)',
+        c.execute('INSERT OR REPLACE INTO wildlife_v2 VALUES (?,?,?,?)',
                   (cell[0], cell[1], json.dumps(summary), time.time()))
 
 

@@ -1,13 +1,23 @@
-# Speichert Ereignisse in einer SQLite-Datenbank.
+# Speichert Ereignisse in SQLite, mit Haltbarkeit (valid_until) und automatischem Aufräumen.
 import json
 import os
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timezone
+
+from app.schema import Event
 
 DB = os.environ.get('WILDGUARD_DB') or os.path.join(
     os.path.dirname(__file__), '..', 'wildguard.db')
 
-REQUIRED = ('id', 'type', 'lat', 'lon', 'severity', 'ts')
+
+def now():
+    # Eigene Funktion, damit Tests eine künstliche Uhrzeit setzen können
+    return datetime.now(timezone.utc)
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
 def conn():
@@ -19,19 +29,49 @@ def conn():
 def init():
     with closing(conn()) as c, c:
         c.execute('''CREATE TABLE IF NOT EXISTS events (
-            id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL,
-            severity REAL, ts TEXT, props TEXT)''')
+            id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, severity REAL,
+            ts TEXT, valid_until TEXT, source TEXT, props TEXT)''')
+        cols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
+        if 'valid_until' not in cols:
+            # Alte Tabelle ohne Haltbarkeit: Spalten ergänzen, alte Zeilen sind nicht mehr gültig
+            c.execute('ALTER TABLE events ADD COLUMN valid_until TEXT')
+            c.execute('ALTER TABLE events ADD COLUMN source TEXT')
+            c.execute('DELETE FROM events WHERE valid_until IS NULL')
 
 
 def upsert(events):
-    # Nur prüfen und speichern
+    # Jedes Ereignis wird gegen das Schema geprüft, danach nur als Daten gespeichert
     rows = []
     for e in events:
-        missing = [k for k in REQUIRED if k not in e]
-        if missing:
-            raise ValueError(f'Ereignis unvollständig, fehlt: {missing}')
-        rows.append((str(e['id']), str(e['type']), float(e['lat']), float(e['lon']),
-                     float(e['severity']), str(e['ts']), json.dumps(e.get('props', {}))))
+        ev = e if isinstance(e, Event) else Event(**e)
+        rows.append((ev.id, ev.type, ev.lat, ev.lon, ev.severity, iso(ev.ts), iso(ev.valid_until),
+                     ev.source, json.dumps(ev.props)))
+    init()
     with closing(conn()) as c, c:
-        c.executemany('INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?)', rows)
+        c.executemany('INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?)', rows)
     return len(rows)
+
+
+def purge_expired():
+    init()
+    with closing(conn()) as c, c:
+        return c.execute('DELETE FROM events WHERE valid_until <= ?', (iso(now()),)).rowcount
+
+
+def sync_source(source, keep_ids):
+    # Entfernt Ereignisse einer Quelle, die dort nicht mehr aktiv geführt werden
+    init()
+    keep = list(keep_ids)
+    with closing(conn()) as c, c:
+        q = 'DELETE FROM events WHERE source=?' + (
+            ' AND id NOT IN (%s)' % ','.join('?' * len(keep)) if keep else '')
+        return c.execute(q, (source, *keep)).rowcount
+
+
+def list_events(type=None):
+    # Nur gültige Ereignisse, abgelaufene werden nie ausgeliefert
+    init()
+    q = 'SELECT * FROM events WHERE valid_until > ?' + (' AND type=?' if type else '') + ' ORDER BY ts'
+    args = (iso(now()), type) if type else (iso(now()),)
+    with closing(conn()) as c:
+        return [dict(r) for r in c.execute(q, args)]

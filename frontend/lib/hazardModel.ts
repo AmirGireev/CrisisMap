@@ -1,0 +1,60 @@
+// Gemeinsamer Datenvertrag (HazardModel) fürs Frontend, entspricht backend/app/schema.py.
+export type EventType = 'fire' | 'earthquake' | 'storm';
+export type PlaceStatus = 'ok' | 'tight' | 'dead_end' | 'unknown';
+
+// GeoJSON-Form, wie sie das Backend liefert
+export type Geometry = { type: string; coordinates: unknown };
+
+export interface HazardEvent {
+  id: string;
+  type: EventType;
+  lat: number;
+  lon: number;
+  severity: number;
+  ts: string; // ISO, UTC
+  valid_until: string; // ISO, UTC
+  source: string;
+  props: Record<string, unknown>;
+}
+
+export interface Zone {
+  cluster: string;
+  hours: number;
+  band: 'core' | 'possible';
+  geometry: Geometry;
+  estimate: true;
+}
+
+export interface ProtectedAlert {
+  cluster: string;
+  area_code: string;
+  area_name: string;
+  hours: number;
+  estimate: true;
+}
+
+export interface Route {
+  state: 'ok' | 'safe' | 'dead_end' | 'no_roads' | 'unavailable';
+  minutes: number | null;
+  slack_min: number | null;
+  line: Geometry | null;
+  estimate: true;
+}
+
+export interface PlaceWarning {
+  name: string;
+  lat: number;
+  lon: number;
+  status_now: PlaceStatus;
+  by_hour: Record<number, PlaceStatus>;
+  latest_departure_h: number | null;
+  estimate: true;
+}
+
+export interface HazardModel {
+  events: HazardEvent[];
+  zones: Zone[];
+  protected_alerts: ProtectedAlert[];
+  routes: Route[];
+  warnings: PlaceWarning[];
+}

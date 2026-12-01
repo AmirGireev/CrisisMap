@@ -1,13 +1,14 @@
-# Baut die Brand-Prognose, bewertet Tiere in den Zonen und macht daraus GeoJSON.
+# Baut die Brand-Prognose, bewertet die Gefahr für Schutzgebiete und macht daraus GeoJSON.
 from shapely.geometry import mapping
+from shapely.ops import unary_union
 
 from app.models.clusters import fire_clusters
 from app.models.fire_spread import band
 from app.models.weather import wind_forecast
-from app.wildlife import gbif
+from app.wildlife import gbif, habitat
 
 MAX_CLUSTERS = 20
-ORDER = ['low', 'watch', 'critical', 'highly_critical']
+ORDER = ['low', 'critical', 'highly_critical']
 
 
 def build_forecast(points, hours_list=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
@@ -29,18 +30,30 @@ def build_forecast(points, hours_list=(0, 3, 6, 12), speed_factor=1.0, turn_deg=
 
 
 def assess(points, hours_list=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
+    # Hohe Gefahr, wenn die mögliche Zone Schutzgebiete mit stark gefährdeten Säugetieren oder Reptilien erreicht
     zones = build_forecast(points, hours_list, speed_factor, turn_deg)
-    # Mögliche Zone zählt, also auch das Unsicherheitsband. Frühe Zeiten zuerst laden.
-    cells = [gbif.zone_cells(z['poly']) for z in zones]
-    order = sorted(range(len(zones)), key=lambda i: zones[i]['hours'])
-    data = gbif.fetch_cells([c for i in order for c in cells[i]])
+    if not habitat.available():
+        return [{**z, 'level': 'unknown', 'incomplete': True, 'areas': [], 'species': []}
+                for z in zones]
+    st = habitat.state()
+    areas, tree = habitat.areas_tree()
+    targets = set(habitat.target_cells())
     results = []
-    for z, zc in zip(zones, cells):
-        sums = [data[c] for c in zc if data.get(c)]
-        incomplete = len(sums) < len(zc)
-        level = 'unknown' if incomplete and not sums else gbif.classify(gbif.merge(sums))
-        results.append({**z, 'wildlife': gbif.merge(sums), 'level': level,
-                        'incomplete': incomplete})
+    for z in zones:
+        poly = z['poly']
+        area_names = sorted({areas[i]['name'] for i in tree.query(poly, predicate='intersects')})
+        hit = [q for q in st['qualifying'] if poly.intersects(q['geom'])]
+        totals = {}
+        for q in hit:
+            for x in q['species']:
+                key = (x['name'], x['category'])
+                totals[key] = totals.get(key, 0) + x['sightings']
+        species = [{'name': n, 'category': c, 'sightings': v}
+                   for (n, c), v in sorted(totals.items(), key=lambda kv: -kv[1])]
+        incomplete = any(c in targets and c not in st['known'] for c in gbif.zone_cells(poly))
+        level = 'highly_critical' if hit else ('critical' if area_names else 'low')
+        results.append({**z, 'level': level, 'incomplete': incomplete, 'areas': area_names,
+                        'species': species})
     return results
 
 
@@ -49,6 +62,12 @@ def overall_level(results):
     if not known:
         return 'unknown' if results else 'low'
     return max(known, key=ORDER.index)
+
+
+def zones_from(results):
+    # Alle Herde zusammen: pro Zeitpunkt eine Fläche (mögliche Zone)
+    hours = sorted({r['hours'] for r in results})
+    return {h: unary_union([r['poly'] for r in results if r['hours'] == h]) for h in hours}
 
 
 def to_geojson(items):

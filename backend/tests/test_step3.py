@@ -60,8 +60,8 @@ def tmp_db(tmp_path, monkeypatch):
 
 
 def _event(**kw):
-    e = {'id': 'usgs-1', 'type': 'earthquake', 'lat': 37.0, 'lon': -10.0,
-         'severity': 3.1, 'ts': '123', 'props': {'place': 'Atlantik'}}
+    from tests.conftest import make_event
+    e = make_event('usgs-1', 'earthquake', 37.0, -10.0, 3.1, props={'place': 'Atlantik'})
     e.update(kw)
     return e
 

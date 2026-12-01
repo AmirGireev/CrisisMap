@@ -191,9 +191,9 @@ def tmp_db(tmp_path, monkeypatch):
 def test_forecast_endpoint(tmp_db, monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: winds())
     tmp_db.init()
-    tmp_db.upsert([
-        {'id': 'f1', 'type': 'fire', 'lat': LAT, 'lon': LON, 'severity': 5, 'ts': 'x'},
-        {'id': 'q1', 'type': 'earthquake', 'lat': 37.0, 'lon': -10.0, 'severity': 3, 'ts': 'x'}])
+    from tests.conftest import make_event
+    tmp_db.upsert([make_event('f1', 'fire', LAT, LON, 5),
+                   make_event('q1', 'earthquake', 37.0, -10.0, 3)])
     r = TestClient(app).get('/forecast')
     assert r.status_code == 200
     feats = r.json()['features']

@@ -19,3 +19,7 @@ build/
 wildguard.db
 graph.graphml
 Claude.md
+# Straßen-Kacheln und abgeleitete Daten
+graphs/
+*.graphml
+backend/data/places.json

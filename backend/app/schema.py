@@ -1,0 +1,99 @@
+# Gemeinsamer Datenvertrag (HazardModel) für Backend und Frontend, jede Schätzung trägt estimate: true.
+import json
+import math
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MAX_PROPS_CHARS = 2000
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+class Event(Strict):
+    id: str = Field(min_length=1, max_length=200)
+    type: Literal['fire', 'earthquake', 'storm']
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    severity: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    ts: datetime
+    valid_until: datetime
+    source: str = Field(min_length=1, max_length=40)
+    props: dict = Field(default_factory=dict)
+
+    @field_validator('ts', 'valid_until')
+    @classmethod
+    def _utc(cls, v):
+        # Zeiten ohne Zeitzone sind mehrdeutig, darum nur mit Zeitzone, intern UTC
+        if v.tzinfo is None:
+            raise ValueError('Zeit braucht eine Zeitzone (UTC)')
+        return v.astimezone(timezone.utc)
+
+    @field_validator('props')
+    @classmethod
+    def _props(cls, v):
+        try:
+            text = json.dumps(v, allow_nan=False)
+        except (TypeError, ValueError) as e:
+            raise ValueError('props muss reines JSON sein') from e
+        if len(text) > MAX_PROPS_CHARS:
+            raise ValueError('props ist zu lang')
+        return v
+
+    @model_validator(mode='after')
+    def _order(self):
+        if self.valid_until <= self.ts:
+            raise ValueError('valid_until muss nach ts liegen')
+        return self
+
+
+class Zone(Strict):
+    cluster: str = Field(max_length=100)
+    hours: int = Field(ge=0, le=48)
+    band: Literal['core', 'possible']
+    geometry: dict
+    estimate: Literal[True] = True
+
+
+class ProtectedAlert(Strict):
+    cluster: str = Field(max_length=100)
+    area_code: str = Field(max_length=40)
+    area_name: str = Field(max_length=200)
+    hours: int = Field(ge=0, le=48)
+    estimate: Literal[True] = True
+
+
+class Route(Strict):
+    state: Literal['ok', 'safe', 'dead_end', 'no_roads', 'unavailable']
+    minutes: float | None = Field(default=None, ge=0)
+    slack_min: float | None = None
+    line: dict | None = None
+    estimate: Literal[True] = True
+
+    @field_validator('minutes', 'slack_min')
+    @classmethod
+    def _finite(cls, v):
+        if v is not None and not math.isfinite(v):
+            raise ValueError('keine endliche Zahl')
+        return v
+
+
+class PlaceWarning(Strict):
+    name: str = Field(max_length=200)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    status_now: Literal['ok', 'tight', 'dead_end', 'unknown']
+    by_hour: dict[int, Literal['ok', 'tight', 'dead_end', 'unknown']] = Field(default_factory=dict)
+    latest_departure_h: int | None = Field(default=None, ge=0, le=48)
+    estimate: Literal[True] = True
+
+
+class HazardModel(Strict):
+    events: list[Event] = Field(default_factory=list)
+    zones: list[Zone] = Field(default_factory=list)
+    protected_alerts: list[ProtectedAlert] = Field(default_factory=list)
+    routes: list[Route] = Field(default_factory=list)
+    warnings: list[PlaceWarning] = Field(default_factory=list)
