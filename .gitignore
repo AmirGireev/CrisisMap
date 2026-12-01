@@ -26,3 +26,4 @@ backend/data/places.json
 
 # Vorbereitete Straßendateien (einmal mit prepare_roads erzeugt)
 backend/data/roads/
+backend/data/raw/

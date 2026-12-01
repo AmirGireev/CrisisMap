@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
+import StatusBar from './StatusBar';
 import {
   API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
   alertText, describeEscape, fc, leaveText, uniqueAlerts, type Place, type ProtectedInfo, type Toggles,
@@ -27,7 +28,9 @@ function showPopup(map: MapLibreMap, lngLat: { lng: number; lat: number }, title
   new Popup({ maxWidth: '260px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
 }
 
-const LAYER_SUFFIX = ['cluster', 'count', 'point'];
+const LAYER_SUFFIX = ['cluster', 'count', 'point', 'glow', 'pulse'];
+const RAW_SUFFIX = ['raw', 'rawglow', 'rawpulse'];
+const FRESH = ['<', ['coalesce', ['get', 'life'], 1], 0.5];
 
 const fmtTime = (iso: string) => {
   const d = new Date(iso);
@@ -67,6 +70,7 @@ export default function HazardMap() {
     mapRef.current = map;
     let timer: ReturnType<typeof setInterval>;
     let alive = true;
+    let raf = 0;
 
     // Nur die Kartenmitte bleibt nahe Portugal, so beeinflusst es den Zoom nicht
     const clampCenter = () => {
@@ -154,10 +158,17 @@ export default function HazardMap() {
         map.addSource(grp, { type: 'geojson', data: fc([]), cluster: true, clusterRadius: 45,
           clusterMaxZoom: 9 });
         map.addSource(`ev-${t.id}-raw`, { type: 'geojson', data: fc([]) });
+        const radius = ['interpolate', ['linear'], ['get', 'severity'], 0, 4, 10, 12];
+        // Je älter das Ereignis im Verhältnis zu seiner Haltbarkeit, desto blasser
+        const fade = ['interpolate', ['linear'], ['coalesce', ['get', 'life'], 0], 0, 0.95, 1, 0.4];
         const pointPaint = {
-          'circle-radius': ['interpolate', ['linear'], ['get', 'severity'], 0, 4, 10, 12],
-          'circle-color': t.color, 'circle-opacity': 0.85, 'circle-stroke-color': '#fff',
-          'circle-stroke-width': 1 } as never;
+          'circle-radius': radius, 'circle-color': t.color, 'circle-opacity': fade,
+          'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } as never;
+        const glowPaint = {
+          'circle-radius': ['*', radius, 2.2], 'circle-color': t.color, 'circle-blur': 1,
+          'circle-opacity': ['*', fade, 0.35] } as never;
+        const pulsePaint = { 'circle-radius': 8, 'circle-color': t.color, 'circle-opacity': 0 } as never;
+        const unclustered = ['!', ['has', 'point_count']];
         map.addLayer({ id: `ev-${t.id}-cluster`, type: 'circle', source: grp,
           filter: ['has', 'point_count'],
           paint: { 'circle-color': t.color, 'circle-opacity': 0.88, 'circle-stroke-color': '#fff',
@@ -168,12 +179,37 @@ export default function HazardMap() {
           layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12,
             'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true },
           paint: { 'text-color': '#fff' } });
+        map.addLayer({ id: `ev-${t.id}-glow`, type: 'circle', source: grp,
+          filter: unclustered as never, paint: glowPaint });
+        map.addLayer({ id: `ev-${t.id}-pulse`, type: 'circle', source: grp,
+          filter: ['all', unclustered, FRESH] as never, paint: pulsePaint });
         map.addLayer({ id: `ev-${t.id}-point`, type: 'circle', source: grp,
-          filter: ['!', ['has', 'point_count']], paint: pointPaint });
+          filter: unclustered as never, paint: pointPaint });
+        map.addLayer({ id: `ev-${t.id}-rawglow`, type: 'circle', source: `ev-${t.id}-raw`,
+          layout: { visibility: 'none' }, paint: glowPaint });
+        map.addLayer({ id: `ev-${t.id}-rawpulse`, type: 'circle', source: `ev-${t.id}-raw`,
+          layout: { visibility: 'none' }, filter: FRESH as never, paint: pulsePaint });
         map.addLayer({ id: `ev-${t.id}-raw`, type: 'circle', source: `ev-${t.id}-raw`,
           layout: { visibility: 'none' }, paint: pointPaint });
       }
       setReady(true);
+
+      // Sanft pulsierende Ringe um frische Ereignisse (aus bei "reduzierte Bewegung")
+      const pulseIds = EVENT_TYPES.flatMap((t) => [`ev-${t.id}-pulse`, `ev-${t.id}-rawpulse`]);
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        let last = 0;
+        const tick = (now: number) => {
+          raf = requestAnimationFrame(tick);
+          if (now - last < 50) return;
+          last = now;
+          const p = (now % 2400) / 2400;
+          for (const id of pulseIds) {
+            map.setPaintProperty(id, 'circle-radius', 7 + p * 20);
+            map.setPaintProperty(id, 'circle-opacity', (1 - p) * 0.55);
+          }
+        };
+        raf = requestAnimationFrame(tick);
+      }
 
       const load = async () => {
         try {
@@ -184,6 +220,11 @@ export default function HazardMap() {
           for (const t of EVENT_TYPES) {
             const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
             n[t.id] = feats.length;
+            const nowMs = Date.now();
+            for (const f of feats) {
+              const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
+              f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
+            }
             (map.getSource(`ev-${t.id}-grp`) as GeoJSONSource).setData(fc(feats));
             (map.getSource(`ev-${t.id}-raw`) as GeoJSONSource).setData(fc(feats));
           }
@@ -264,7 +305,7 @@ export default function HazardMap() {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
     }
-    return () => { alive = false; clearInterval(timer); mapRef.current = null; map.remove(); };
+    return () => { alive = false; clearInterval(timer); cancelAnimationFrame(raf); mapRef.current = null; map.remove(); };
   }, []);
 
   // Ereignisse ein- und ausblenden, gruppiert oder einzeln
@@ -276,7 +317,9 @@ export default function HazardMap() {
       for (const s of LAYER_SUFFIX) {
         map.setLayoutProperty(`ev-${t.id}-${s}`, 'visibility', show && on.group ? 'visible' : 'none');
       }
-      map.setLayoutProperty(`ev-${t.id}-raw`, 'visibility', show && !on.group ? 'visible' : 'none');
+      for (const s of RAW_SUFFIX) {
+        map.setLayoutProperty(`ev-${t.id}-${s}`, 'visibility', show && !on.group ? 'visible' : 'none');
+      }
     }
   }, [ready, on]);
 
@@ -395,14 +438,8 @@ export default function HazardMap() {
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
-      {alerts.length > 0 && (
-        <div role="status" style={{ position: 'absolute', top: 12, left: 12,
-          maxWidth: 'min(420px, calc(100vw - 400px))', padding: '10px 14px', background: '#e03131',
-          color: '#fff', borderRadius: 8, fontSize: 14, fontWeight: 600,
-          lineHeight: 1.4, boxShadow: '0 2px 10px rgba(0,0,0,0.35)' }}>
-          {alertText(alerts[0])}{alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}
-        </div>
-      )}
+      <StatusBar counts={counts} status={status}
+        alert={alerts.length > 0 ? `${alertText(alerts[0])}${alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}` : ''} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         forecastNote={forecastNote} protectedInfo={protectedInfo} escapeNote={escapeNote}
         warnNote={warnNote} status={status} open={open} setOpen={setOpen} />

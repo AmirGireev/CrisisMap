@@ -18,7 +18,7 @@ DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
 ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
 CLOSURES_FILE = os.path.join(DATA, 'closures.geojson')
 TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
-PAD = 0.45  # Ausschnitt um die Zone, ca. 50 km
+PAD = float(os.environ.get('ROUTE_PAD') or 0.45)  # Ausschnitt um die Zone, ca. 50 km (kleiner nur zum Testen)
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
 CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
 

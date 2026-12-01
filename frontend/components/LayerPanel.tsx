@@ -1,6 +1,7 @@
 // Seitenleiste rechts mit allen Ebenen als Schalter, Legende und Hinweisen.
 'use client';
 import type { ReactNode } from 'react';
+import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, uniqueAlerts, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
@@ -22,14 +23,13 @@ type Props = {
   setOpen: (o: boolean) => void;
 };
 
-function Row({ label, checked, onChange, color, square, badge, alert }: {
-  label: string; checked: boolean; onChange: (v: boolean) => void; color?: string;
-  square?: boolean; badge?: ReactNode; alert?: boolean;
+function Row({ label, checked, onChange, icon, color, badge, alert }: {
+  label: string; checked: boolean; onChange: (v: boolean) => void; icon: ReactNode;
+  color?: string; badge?: ReactNode; alert?: boolean;
 }) {
   return (
     <label className={styles.row}>
-      {color && <span className={`${styles.swatch} ${square ? styles.swatchSquare : ''}`}
-        style={{ background: color }} />}
+      <span className={styles.icon} style={color ? { color } : undefined}>{icon}</span>
       <span className={styles.rowLabel}>{label}</span>
       {badge !== undefined && <span className={`${styles.badge} ${alert ? styles.badgeAlert : ''}`}>{badge}</span>}
       <input className={styles.switch} type="checkbox" checked={checked}
@@ -56,6 +56,7 @@ export default function LayerPanel(p: Props) {
   return (
     <div className={styles.panel}>
       <div className={styles.header}>
+        <span className={styles.logo}><Icon name="fire" size={19} /></span>
         <div>
           <div className={styles.title}>CrisisMap Portugal</div>
           <div className={styles.subtitle}>Live hazards and fire forecast</div>
@@ -68,14 +69,15 @@ export default function LayerPanel(p: Props) {
           <div className={styles.sectionTitle}>Live events</div>
           {EVENT_TYPES.map((t) => (
             <Row key={t.id} label={t.label} color={t.color} checked={on[t.key]}
+              icon={<Icon name={t.id === 'fire' ? 'fire' : t.id === 'earthquake' ? 'quake' : 'storm'} />}
               onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0} />
           ))}
-          <Row label="Group nearby points" checked={on.group} onChange={(v) => set('group', v)} />
+          <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
         </div>
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Fire danger (estimates)</div>
-          <Row label="Forecast" checked={on.forecast} onChange={(v) => set('forecast', v)} />
+          <Row label="Forecast" icon={<Icon name="clock" />} checked={on.forecast} onChange={(v) => set('forecast', v)} />
           {on.forecast && (
             <div className={styles.sub}>
               <input className={styles.slider} type="range" min={0} max={HOURS.length - 1} step={1}
@@ -96,7 +98,7 @@ export default function LayerPanel(p: Props) {
             </div>
           )}
 
-          <Row label="Escape route (click on the map)" checked={on.escape} onChange={(v) => set('escape', v)} />
+          <Row label="Escape route (click on the map)" icon={<Icon name="route" />} checked={on.escape} onChange={(v) => set('escape', v)} />
           {on.escape && (
             <div className={styles.sub}>
               <span className={styles.chip}>
@@ -109,7 +111,7 @@ export default function LayerPanel(p: Props) {
             </div>
           )}
 
-          <Row label="Village warnings" checked={on.warn} onChange={(v) => set('warn', v)} />
+          <Row label="Village warnings" icon={<Icon name="house" />} checked={on.warn} onChange={(v) => set('warn', v)} />
           {on.warn && (
             <div className={styles.sub}>
               <div className={styles.chips}>
@@ -127,7 +129,7 @@ export default function LayerPanel(p: Props) {
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Protected areas</div>
-          <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} square
+          <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} icon={<Icon name="shield" />}
             checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)}
             badge={hits.length > 0 ? hits.length : undefined} alert />
         </div>

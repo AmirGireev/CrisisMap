@@ -1,4 +1,4 @@
-/* Aussehen der Seitenleiste rechts mit allen Schaltern. */
+/* Aussehen der Seitenleiste rechts mit allen Schaltern (dunkles Glas). */
 .panel {
   position: absolute;
   top: 12px;
@@ -7,11 +7,13 @@
   max-height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;
-  background: rgba(255, 255, 255, 0.97);
-  color: #212529;
-  color-scheme: light;
-  border-radius: 14px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  background: rgba(18, 21, 28, 0.78);
+  backdrop-filter: blur(16px) saturate(1.2);
+  color: #e9ecef;
+  color-scheme: dark;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55);
   font-size: 13px;
   line-height: 1.4;
   overflow: hidden;
@@ -26,7 +28,19 @@
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid #e9ecef;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff922b, #e03131);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(255, 146, 43, 0.45);
 }
 
 .title {
@@ -35,15 +49,15 @@
 }
 
 .subtitle {
-  color: #868e96;
+  color: #8b949e;
   font-size: 12px;
 }
 
 .collapse {
   margin-left: auto;
   border: 0;
-  background: #f1f3f5;
-  color: #495057;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ced4da;
   border-radius: 8px;
   padding: 4px 10px;
   font-size: 12px;
@@ -51,7 +65,7 @@
 }
 
 .collapse:hover {
-  background: #e9ecef;
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .body {
@@ -66,9 +80,9 @@
 .sectionTitle {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #868e96;
+  color: #8b949e;
   margin-bottom: 4px;
 }
 
@@ -78,6 +92,17 @@
   gap: 9px;
   padding: 6px 0;
   cursor: pointer;
+}
+
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #adb5bd;
 }
 
 .swatch {
@@ -96,8 +121,8 @@
 }
 
 .badge {
-  background: #f1f3f5;
-  color: #495057;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ced4da;
   border-radius: 10px;
   padding: 0 8px;
   font-size: 11px;
@@ -117,9 +142,9 @@
   height: 20px;
   margin: 0;
   border-radius: 10px;
-  background: #ced4da;
+  background: rgba(255, 255, 255, 0.2);
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 0.2s;
 }
 
 .switch::after {
@@ -131,12 +156,12 @@
   height: 16px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  transition: transform 0.15s;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s;
 }
 
 .switch:checked {
-  background: #1c7ed6;
+  background: #339af0;
 }
 
 .switch:checked::after {
@@ -149,15 +174,15 @@
 }
 
 .sub {
-  margin: 0 0 6px 21px;
+  margin: 0 0 6px 35px;
   padding: 8px 10px;
-  background: #f8f9fa;
+  background: rgba(255, 255, 255, 0.05);
   border-radius: 10px;
-  color: #495057;
+  color: #ced4da;
 }
 
 .note {
-  color: #6c757d;
+  color: #98a2ad;
   font-size: 12px;
 }
 
@@ -177,13 +202,13 @@
 
 .slider {
   width: 100%;
-  accent-color: #1c7ed6;
+  accent-color: #339af0;
 }
 
 .scale {
   display: flex;
   justify-content: space-between;
-  color: #6c757d;
+  color: #98a2ad;
   font-size: 11px;
 }
 
@@ -191,27 +216,26 @@
   width: 100%;
   margin-top: 4px;
   padding: 6px 8px;
-  border: 1px solid #ced4da;
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  background: #fff;
-  color: #212529;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e9ecef;
   font-size: 12px;
 }
 
 .zone {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid #e9ecef;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .warn {
-  color: #e67700;
+  color: #ffa94d;
 }
 
 .footer {
-  border-top: 1px solid #e9ecef;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding: 10px 14px 12px;
-  color: #6c757d;
+  color: #8b949e;
   font-size: 11.5px;
-  background: #fff;
 }

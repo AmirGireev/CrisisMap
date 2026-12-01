@@ -1,0 +1,22 @@
+// Kleine Linien-Symbole für die Seitenleiste.
+const PATHS: Record<string, string> = {
+  fire: 'M12 3c.6 3 4 5 4 9.5a4 4 0 0 1-8 0c0-1.7.7-3 1.8-4C10 11 11.5 8 12 3z',
+  quake: 'M2 12h4l3-8 4 16 3-8h6',
+  storm: 'M7 17a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4 4 0 0 1 17.5 17zM11 13l-2 4h4l-2 4',
+  group: 'M6 6h.01M12 6h.01M18 6h.01M6 12h.01M12 12h.01M18 12h.01M6 18h.01M12 18h.01M18 18h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  route: 'M5 19c0-6 4-4 7-7s2-6 7-6m-3-3 3 3-3 3',
+  house: 'M4 11l8-7 8 7M6 10v10h12V10',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+};
+
+export default function Icon({ name, color, size = 17 }: { name: keyof typeof PATHS; color?: string;
+  size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color ?? 'currentColor'}
+      strokeWidth={name === 'group' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" style={{ flex: 'none' }}>
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

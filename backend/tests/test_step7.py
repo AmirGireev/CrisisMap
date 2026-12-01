@@ -199,6 +199,46 @@ def test_doppelte_kanten_aus_ueberlappung_zaehlen_einmal(roads):
     assert prep['t'][0] == pytest.approx(float(arr['t'][0]))
 
 
+def schreibe_pbf(path, nodes, ways):
+    import osmium
+    from osmium.osm import mutable
+    with osmium.SimpleWriter(str(path)) as w:
+        for i, (lon, lat, tags) in sorted(nodes.items()):
+            w.add_node(mutable.Node(id=i, location=(lon, lat), tags=tags))
+        for i, (refs, tags) in sorted(ways.items()):
+            w.add_way(mutable.Way(id=i, nodes=refs, tags=tags))
+
+
+def test_osm_datei_wird_zu_kacheln_und_orten(roads, tmp_path, monkeypatch):
+    nodes = {1: (-8.00, 39.80, {}), 2: (-7.99, 39.80, {}), 3: (-7.98, 39.80, {}), 4: (-7.97, 39.80, {}),
+             5: (-7.995, 39.805, {}), 6: (-7.99, 39.805, {}),
+             7: (-7.80, 39.90, {}), 8: (-7.79, 39.90, {}),
+             9: (-7.97, 39.78, {}), 11: (-7.96, 39.78, {}),
+             12: (-3.70, 40.40, {}), 13: (-3.69, 40.40, {}),
+             20: (-7.995, 39.80, {'place': 'village', 'name': 'Serta'}),
+             21: (-3.70, 40.41, {'place': 'town', 'name': 'Madrid'})}
+    ways = {1: ([1, 2, 3, 4], {'highway': 'tertiary'}),
+            2: ([5, 6], {'highway': 'residential'}),  # nahe am Ort
+            3: ([7, 8], {'highway': 'residential'}),  # weit weg vom Ort
+            4: ([9, 11], {'highway': 'tertiary', 'access': 'private'}),
+            5: ([12, 13], {'highway': 'tertiary'}),  # Spanien
+            6: ([1, 2], {'highway': 'footway'})}
+    pbf = tmp_path / 'klein.osm.pbf'
+    schreibe_pbf(pbf, nodes, ways)
+    monkeypatch.setattr(places, 'PLACES_FILE', str(tmp_path / 'orte.json'))
+    places._read.cache_clear()
+    assert prepare_roads.run(str(pbf)) == 8  # 3 + 1 Stücke, je in beide Richtungen
+    assert [p['name'] for p in places.get_places()] == ['Serta']
+    assert not graph.missing_tiles(sorted(graph.land_tiles()))
+    prep = graph._prepare(((-32, 159),))
+    assert prep['n'] == 6 and len(prep['u']) == 8
+    zones = {0: box(-8.002, 39.798, -7.985, 39.802), 12: box(-8.002, 39.79, -7.985, 39.81)}
+    assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'dead_end'  # Nachbarkreuzung brennt schon
+    zones = {0: box(-8.002, 39.798, -7.998, 39.802), 12: box(-8.002, 39.79, -7.999, 39.81)}
+    assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'ok'
+    places._read.cache_clear()
+
+
 def test_ohne_strassendateien_klare_meldung(roads):
     assert not graph.roads_available()
     r = graph.escape_route((LON, LAT), zones_east())
