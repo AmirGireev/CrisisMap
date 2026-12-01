@@ -1,124 +1,118 @@
-# Lädt Straßen-Kacheln von OpenStreetMap und berechnet Fluchtrouten, die dem Feuer zuvorkommen.
+# Lädt vorbereitete Straßendateien, schneidet den Ausschnitt um den Brand aus und berechnet Fluchtrouten.
 import functools
+import json
 import math
 import os
-import threading
 
 import networkx as nx
 import numpy as np
 import shapely
-from shapely.geometry import Point
+from shapely.geometry import Point, box, shape
+from shapely.ops import unary_union
 
+from app import region
 from app.region import BBOX_LAND
 
-CACHE_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'graphs')
-TILE = 0.25  # Grad, feste kleine Kacheln: schnelle Downloads, wiederverwendbar
-OVERLAP = 0.01  # Kacheln überlappen, damit Straßen an den Rändern verbunden bleiben
-PAD = 0.15  # Puffer um die Zonen (ca. 15 km)
-# Overpass-Server, ohne Angabe der offizielle (bei Überlastung z. B. https://overpass.private.coffee/api)
-OVERPASS = os.environ.get('OVERPASS_URL') or 'https://overpass-api.de/api'
+DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
+ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
+CLOSURES_FILE = os.path.join(DATA, 'closures.geojson')
+TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
+PAD = 0.45  # Ausschnitt um die Zone, ca. 50 km
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
 CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
 
-_lock = threading.Lock()
-_queue = []
-_worker = None
-_errors = {}
-
 
 # Kacheln
+@functools.lru_cache(maxsize=1)
+def land_tiles():
+    land = region.land_geometry()
+    w, s, e, n = BBOX_LAND
+    return frozenset(
+        (ix, iy)
+        for ix in range(math.floor(w / TILE), math.floor(e / TILE) + 1)
+        for iy in range(math.floor(s / TILE), math.floor(n / TILE) + 1)
+        if box(ix * TILE, iy * TILE, (ix + 1) * TILE, (iy + 1) * TILE).intersects(land))
+
+
+def tile_bbox(t, overlap=0.0):
+    ix, iy = t
+    return (ix * TILE - overlap, iy * TILE - overlap, (ix + 1) * TILE + overlap,
+            (iy + 1) * TILE + overlap)
+
+
 def tiles_for(bounds):
+    # Alle Kacheln mit Land im Ausschnitt um die Zone
     w, s, e, n = bounds
     bw, bs, be, bn = BBOX_LAND
     w, s, e, n = max(w - PAD, bw), max(s - PAD, bs), min(e + PAD, be), min(n + PAD, bn)
     if w >= e or s >= n:
         return []
-    return [(ix, iy)
-            for ix in range(math.floor(w / TILE), math.floor((e - 1e-9) / TILE) + 1)
-            for iy in range(math.floor(s / TILE), math.floor((n - 1e-9) / TILE) + 1)]
-
-
-def tile_bbox(t):
-    ix, iy = t
-    return (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP,
-            (iy + 1) * TILE + OVERLAP)
+    land = land_tiles()
+    return [t for t in ((ix, iy)
+                        for ix in range(math.floor(w / TILE), math.floor((e - 1e-9) / TILE) + 1)
+                        for iy in range(math.floor(s / TILE), math.floor((n - 1e-9) / TILE) + 1))
+            if t in land]
 
 
 def tile_path(t):
-    return os.path.join(CACHE_DIR, f'tile_{t[0]}_{t[1]}.graphml')
+    return os.path.join(ROADS_DIR, f'tile_{t[0]}_{t[1]}.npz')
 
 
-def _empty_path(t):
-    return tile_path(t)[:-len('.graphml')] + '.empty'
+def missing_tiles(tiles):
+    return [t for t in tiles if not os.path.exists(tile_path(t))]
 
 
-def tile_ready(t):
-    return os.path.exists(tile_path(t)) or os.path.exists(_empty_path(t))
+def roads_available():
+    return os.path.isdir(ROADS_DIR) and any(f.endswith('.npz') for f in os.listdir(ROADS_DIR))
 
 
-def _build_tile(t):
-    import osmnx as ox
-    from osmnx._errors import InsufficientResponseError
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    ox.settings.cache_folder = os.path.join(CACHE_DIR, '_cache')
-    ox.settings.log_console = False
-    ox.settings.overpass_url = OVERPASS
-    try:
-        G = ox.graph_from_bbox(tile_bbox(t), network_type='drive')
-    except InsufficientResponseError:
-        open(_empty_path(t), 'w').close()
-        return
-    G = ox.add_edge_speeds(G)
-    G = ox.add_edge_travel_times(G)
-    tmp = tile_path(t) + '.tmp'
-    ox.save_graphml(G, tmp)
-    os.replace(tmp, tile_path(t))
+# Straßen aus den Dateien
+@functools.lru_cache(maxsize=64)
+def _load_tile(t):
+    with np.load(tile_path(t)) as f:
+        return {k: f[k] for k in ('nid', 'xy', 'u', 'v', 't')}
 
 
-def _run_queue():
-    global _worker
-    while True:
-        with _lock:
-            if not _queue:
-                _worker = None
-                return
-            t = _queue[0]
-        try:
-            _build_tile(t)
-            _errors.pop(t, None)
-        except Exception as e:
-            _errors[t] = type(e).__name__
-            print('Kachel-Fehler', t, '-', type(e).__name__, e)
-        with _lock:
-            _queue.remove(t)
-
-
-def request_tiles(tiles):
-    # Gibt die noch fehlenden Kacheln zurück und lädt sie im Hintergrund nach
-    global _worker
-    missing = [t for t in tiles if not tile_ready(t)]
-    with _lock:
-        for t in missing:
-            if t not in _queue:
-                _queue.append(t)
-        if missing and _worker is None:
-            _worker = threading.Thread(target=_run_queue, daemon=True)
-            _worker.start()
-    return missing
-
-
-# Graph
 @functools.lru_cache(maxsize=2)  # wenig Speicher, nur 2 Ausschnitte
 def _prepare(tiles):
-    import osmnx as ox
-    graphs = [ox.load_graphml(tile_path(t)) for t in tiles if os.path.exists(tile_path(t))]
-    if not graphs:
+    parts = [p for p in (_load_tile(t) for t in tiles) if len(p['nid'])]
+    if not parts:
         return None
-    G = nx.compose_all(graphs)
-    ids = np.array(list(G.nodes))
-    xs = np.array([G.nodes[n]['x'] for n in ids], dtype=float)
-    ys = np.array([G.nodes[n]['y'] for n in ids], dtype=float)
-    return {'G': G, 'ids': ids, 'xs': xs, 'ys': ys}
+    nid = np.concatenate([p['nid'] for p in parts])
+    xy = np.concatenate([p['xy'] for p in parts])
+    uniq, first, inv = np.unique(nid, return_index=True, return_inverse=True)
+    offs = np.cumsum([0] + [len(p['nid']) for p in parts])
+    u = np.concatenate([inv[o + p['u']] for o, p in zip(offs, parts)])
+    v = np.concatenate([inv[o + p['v']] for o, p in zip(offs, parts)])
+    t = np.concatenate([p['t'] for p in parts])
+    G = nx.DiGraph()
+    G.add_nodes_from(range(len(uniq)))
+    G.add_weighted_edges_from(zip(u.tolist(), v.tolist(), t.tolist()), weight='travel_time')
+    return {'G': G, 'ids': np.arange(len(uniq)), 'xs': xy[first, 0].astype(float),
+            'ys': xy[first, 1].astype(float)}
+
+
+@functools.lru_cache(maxsize=1)
+def _closures(mtime):
+    with open(CLOSURES_FILE, encoding='utf-8') as f:
+        feats = json.load(f)['features']
+    geoms = []
+    for ft in feats:
+        try:
+            g = shape(ft['geometry'])
+            if g.geom_type in ('Polygon', 'MultiPolygon') and not g.is_empty:
+                geoms.append(g if g.is_valid else g.buffer(0))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    return unary_union(geoms) if geoms else None
+
+
+def closures():
+    # Gesperrte Bereiche (Polygone), Datei ist optional
+    try:
+        return _closures(os.path.getmtime(CLOSURES_FILE))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def km_between(lon1, lat1, lon2, lat2):
@@ -128,31 +122,36 @@ def km_between(lon1, lat1, lon2, lat2):
 
 
 def _nearest(prep, lon, lat):
-    # Nächster Knoten per k-d-Baum, der Baum wird pro Graph nur einmal gebaut
+    # Nächster Knoten per k-d-Baum, der Baum wird pro Ausschnitt nur einmal gebaut
     if 'tree' not in prep:
         from scipy.spatial import cKDTree
         prep['cos'] = math.cos(math.radians(float(prep['ys'].mean())))
         prep['tree'] = cKDTree(np.c_[prep['xs'] * prep['cos'], prep['ys']])
     _, i = prep['tree'].query([lon * prep['cos'], lat])
-    return prep['ids'][i]
+    return int(prep['ids'][i])
 
 
 def _route(prep, start, zones, cutoff=None):
     G, ids, xs, ys = prep['G'], prep['ids'], prep['xs'], prep['ys']
     s = _nearest(prep, start[0], start[1])
-    if km_between(start[0], start[1], G.nodes[s]['x'], G.nodes[s]['y']) > MAX_SNAP_KM:
+    if km_between(start[0], start[1], xs[s], ys[s]) > MAX_SNAP_KM:
         return {'state': 'no_roads'}
     hmin, hmax = min(zones), max(zones)
     inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
-    if not inside[hmax][np.where(ids == s)[0][0]]:
+    if not inside[hmax][s]:
         return {'state': 'safe'}
-    blocked = set(ids[inside[hmin]].tolist()) - {s}
+    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg
+    gone = inside[hmin]
+    closed = closures()
+    if closed is not None:
+        gone = gone | shapely.contains_xy(closed, xs, ys)
+    blocked = set(ids[gone].tolist()) - {s}
     H = nx.subgraph_view(G, filter_node=lambda n: n not in blocked)
     t_hit = {}  # Sekunden, bis das Feuer den Knoten erreicht
     for h in sorted(zones):
         for n in ids[inside[h]].tolist():
             t_hit.setdefault(n, h * 3600)
-    safe = set(ids[~inside[hmax]].tolist())
+    safe = set(ids[~inside[hmax]].tolist()) - blocked
     pred, dist = nx.dijkstra_predecessor_and_distance(H, s, weight='travel_time',
                                                        cutoff=cutoff or CUTOFF)
     for target in sorted(safe & set(dist), key=dist.get)[:300]:
@@ -162,7 +161,7 @@ def _route(prep, start, zones, cutoff=None):
         path.reverse()
         if all(dist[n] <= t_hit.get(n, float('inf')) for n in path):
             slack = min((t_hit[n] - dist[n] for n in path if n in t_hit), default=None)
-            coords = [(G.nodes[n]['x'], G.nodes[n]['y']) for n in path]
+            coords = [(float(xs[n]), float(ys[n])) for n in path]
             return {'state': 'ok', 'line': {'type': 'LineString', 'coordinates': coords},
                     'minutes': round(dist[target] / 60, 1),
                     'slack_min': None if slack is None else round(slack / 60, 1)}
@@ -182,13 +181,17 @@ def escape_route(start, zones, tiles=None, cutoff=None):
     danger = zones[max(zones)]
     if not danger.contains(here):
         return {'state': 'safe'}
-    if not tiles:
+    if tiles is None:
         part = next(p for p in parts_of(danger) if p.contains(here))
         tiles = tiles_for(part.bounds)
-    missing = request_tiles(tiles)
-    if missing:
-        return {'state': 'preparing', 'ready': len(tiles) - len(missing), 'total': len(tiles)}
-    prep = _prepare(tuple(tiles))
+    if not tiles:
+        return {'state': 'no_roads'}
+    if missing_tiles(tiles):
+        return {'state': 'unavailable'}
+    try:
+        prep = _prepare(tuple(sorted(tiles)))
+    except (OSError, ValueError, KeyError):
+        return {'state': 'unavailable'}
     if prep is None:
         return {'state': 'no_roads'}
     return _route(prep, start, zones, cutoff)

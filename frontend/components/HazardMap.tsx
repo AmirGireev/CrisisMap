@@ -6,7 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
 import {
   API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
-  alertText, describeEscape, fc, uniqueAlerts, type Place, type ProtectedInfo, type Toggles,
+  alertText, describeEscape, fc, leaveText, uniqueAlerts, type Place, type ProtectedInfo, type Toggles,
 } from './mapConfig';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
@@ -142,8 +142,8 @@ export default function HazardMap() {
       map.addLayer({ id: 'places', type: 'circle', source: 'places',
         layout: { visibility: 'none' },
         paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
-          'circle-color': ['match', ['get', 'status_now'], 'dead_end', PLACE_COLOR.dead_end,
-            'tight', PLACE_COLOR.tight, 'ok', PLACE_COLOR.ok, PLACE_COLOR.unknown] } });
+          'circle-color': ['match', ['get', 'level'], 'red', PLACE_COLOR.red,
+            'orange', PLACE_COLOR.orange, 'green', PLACE_COLOR.green, PLACE_COLOR.unknown] } });
 
       // Live-Ereignisse je Art: gruppiert und einzeln, sie liegen ganz oben
       for (const t of EVENT_TYPES) {
@@ -207,7 +207,6 @@ export default function HazardMap() {
         if (r.state === 'ok') feats.push({ type: 'Feature', properties: {}, geometry: r.line });
         (map.getSource('route') as GeoJSONSource).setData(fc(feats));
         setEscapeNote(describeEscape(r));
-        if (r.state === 'preparing') setTimeout(() => requestEscape(lng, lat, token), 10_000);
       } catch {
         if (alive && token === escapeToken.current) setEscapeNote('Route service not available.');
       }
@@ -230,10 +229,7 @@ export default function HazardMap() {
       if (hit.length) {
         const p = hit[0].properties as Place;
         showPopup(map, e.lngLat, p.name, [
-          PLACE_LABEL[p.status_now] ?? p.status_now,
-          p.latest_departure_h == null || String(p.latest_departure_h) === 'null'
-            ? 'No safe departure time found' : `Leave within ${p.latest_departure_h} h at the latest`,
-          'Estimate, not an official warning']);
+          PLACE_LABEL[p.level] ?? p.level, leaveText(p), 'Not an official warning']);
         return;
       }
       if (escapeRef.current) {
@@ -354,17 +350,20 @@ export default function HazardMap() {
         if (!res.ok) throw new Error(String(res.status));
         const r = await res.json();
         if (!alive) return;
-        if (r.state === 'preparing') {
+        if (r.state === 'computing') {
           next = 10_000;
-          setWarnNote(`Preparing road data (first time only, can take several minutes): ${r.ready} of ${r.total} map tiles ready.`);
+          (map.getSource('places') as GeoJSONSource).setData(fc([]));
+          setWarnNote('Calculating warnings...');
+        } else if (r.state === 'unavailable') {
+          (map.getSource('places') as GeoJSONSource).setData(fc([]));
+          setWarnNote('Warnings currently unavailable.');
         } else if (r.state === 'no_fire') {
           setWarnNote('No active fire, so no village is at risk.');
         } else {
           const list: Place[] = r.places;
           (map.getSource('places') as GeoJSONSource).setData(fc(list.map((p) => ({
             type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
-          const bad = list.filter((p) => p.status_now === 'dead_end' || p.status_now === 'tight'
-            || p.latest_departure_h === null || p.latest_departure_h < 3).length;
+          const bad = list.filter((p) => p.level === 'red' || p.level === 'orange').length;
           setWarnNote(`${bad} of ${list.length} nearby places may be cut off soon. Click a place for details.`);
         }
       } catch {

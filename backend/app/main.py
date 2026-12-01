@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from app import db, services
 from app.region import in_land
-from app.routing import graph as routing, places as places_mod
+from app.routing import graph as routing, precompute
 from app.protected import natura
 
 load_dotenv()
@@ -64,16 +64,21 @@ def protected_alerts():
 
 
 def _zones():
-    return services.zones_from(services.build_forecast(load_fire_points()))
+    # Vorberechnete Zonen, sonst frisch gerechnet
+    return precompute.current_zones() or services.zones_from(services.build_forecast(load_fire_points()))
 
 
 @app.get('/escape')
 def escape(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
     if not in_land(lat, lon):
         return {'state': 'outside'}
-    return routing.escape_route((lon, lat), _zones())
+    try:
+        return routing.escape_route((lon, lat), _zones())
+    except Exception as e:
+        print('Route fehlgeschlagen -', type(e).__name__, e)
+        return {'state': 'unavailable'}
 
 
 @app.get('/warnings')
 def warnings():
-    return places_mod.check_places(_zones())
+    return precompute.warnings()

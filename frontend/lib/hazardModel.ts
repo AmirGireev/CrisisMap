@@ -34,7 +34,7 @@ export interface ProtectedAlert {
 }
 
 export interface Route {
-  state: 'ok' | 'safe' | 'dead_end' | 'no_roads' | 'unavailable';
+  state: 'ok' | 'safe' | 'dead_end' | 'no_roads' | 'unavailable' | 'outside' | 'no_fire';
   minutes: number | null;
   slack_min: number | null;
   line: Geometry | null;
@@ -48,6 +48,8 @@ export interface PlaceWarning {
   status_now: PlaceStatus;
   by_hour: Record<number, PlaceStatus>;
   latest_departure_h: number | null;
+  leave_by: string | null;
+  level: 'red' | 'orange' | 'green' | 'unknown';
   estimate: true;
 }
 

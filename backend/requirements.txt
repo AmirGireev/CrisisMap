@@ -7,6 +7,5 @@ scikit-learn==1.9.1
 pytest==9.2.0
 python-dotenv==1.2.4
 google-genai==3.6.1
-osmnx==2.2.0
 networkx==3.7
 geopandas==1.2.0

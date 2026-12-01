@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 
 from app import db
 from app.ingest import firms, gdacs, usgs
+from app.routing import precompute
 
 load_dotenv()
 
@@ -23,6 +24,11 @@ def run():
             print('Fehler bei', name, '-', type(e).__name__, e)
     counts['abgelaufen_entfernt'] = db.purge_expired()
     print('Gespeichert:', counts)
+    try:
+        counts['warnungen'] = precompute.run()['state']
+    except Exception as e:
+        counts['warnungen'] = None
+        print('Vorberechnung fehlgeschlagen -', type(e).__name__, e)
     return counts
 
 

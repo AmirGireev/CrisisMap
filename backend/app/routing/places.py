@@ -1,128 +1,115 @@
-# Holt Ortschaften aus OpenStreetMap und prüft, ob ihr Ausweg vor dem Feuer noch offen ist.
+# Liest die Ortsliste und prüft, ob der Ausweg jedes Ortes vor dem Feuer noch offen ist.
 import functools
 import json
 import os
-import time
+from datetime import timedelta
 
-import httpx
 from shapely.geometry import Point
 
-from app.region import BBOX_LAND, in_land
+from app import db
 from app.routing import graph
 
 PLACES_FILE = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'places.json')
-FALLBACK = ['https://overpass.private.coffee/api']  # falls der erste Server überlastet ist
 PLACE_CUTOFF = 2 * 3600  # Orte: weiter als 2 Stunden bis in Sicherheit zählt als abgeschnitten
-MAX_PLACES = 30
-MAX_TILES = 30  # bei vielen Bränden nur die größten Bereiche prüfen  # Rechenzeit: nur die Orte, die der Zone am nächsten liegen
+DEPARTURES = (0, 3, 6)  # Abfahrt jetzt, in 3 und in 6 Stunden
+MAX_PLACES = 30  # Rechenzeit: nur die Orte, die der Zone am nächsten liegen
+MAX_TILES = 60  # bei vielen Bränden nur die größten Bereiche prüfen
 TIGHT_MIN = 30  # weniger Puffer als das heißt "knapp"
 
 
-def fetch_places():
-    w, s, e, n = BBOX_LAND
-    q = ('[out:json][timeout:90];node[place~"^(city|town|village|hamlet)$"]'
-         f'({s},{w},{n},{e});out;')
-    r = None
-    for base in dict.fromkeys([graph.OVERPASS, *FALLBACK]):
-        try:
-            r = httpx.post(base + '/interpreter', data={'data': q},
-                           headers={'User-Agent': 'CrisisMap/0.1'}, timeout=120)
-            r.raise_for_status()
-            break
-        except httpx.HTTPError as e:
-            print('Overpass-Fehler bei', base, '-', type(e).__name__)
-            r = None
-    if r is None:
-        raise RuntimeError('Kein Overpass-Server erreichbar')
+@functools.lru_cache(maxsize=1)
+def _read(mtime):
+    with open(PLACES_FILE, encoding='utf-8') as f:
+        raw = json.load(f)
     out = []
-    for el in r.json()['elements']:
+    for p in raw:
         try:
-            lat, lon = float(el['lat']), float(el['lon'])
+            out.append({'name': str(p['name'])[:100], 'lon': float(p['lon']), 'lat': float(p['lat'])})
         except (KeyError, TypeError, ValueError):
             continue
-        if in_land(lat, lon):
-            out.append({'name': el.get('tags', {}).get('name', '?'), 'lon': lon, 'lat': lat})
     return out
 
 
-@functools.lru_cache(maxsize=1)
 def get_places():
-    if os.path.exists(PLACES_FILE):
-        with open(PLACES_FILE, encoding='utf-8') as f:
-            return json.load(f)
-    places = fetch_places()
-    with open(PLACES_FILE, 'w', encoding='utf-8') as f:
-        json.dump(places, f, ensure_ascii=False)
-    return places
+    # Die Datei wird vom Skript prepare_roads gemacht, die App liest sie nur
+    try:
+        return _read(os.path.getmtime(PLACES_FILE))
+    except (OSError, ValueError):
+        return []
 
 
 def status(r):
     state = r['state']
     if state == 'dead_end':
         return 'dead_end'
-    if state in ('no_roads', 'preparing', 'no_fire'):
+    if state in ('no_roads', 'unavailable', 'no_fire'):
         return 'unknown'
     if state == 'ok' and r['slack_min'] is not None and r['slack_min'] < TIGHT_MIN:
         return 'tight'
     return 'ok'
 
 
-_cache = {}
-TTL = 600  # Ergebnis 10 Minuten merken, die Berechnung ist aufwendig
+def level(status_now, latest):
+    # Rot: schon abgeschnitten oder weniger als 3 Std. Zeit. Orange: knapp oder bald. Grün: offen.
+    if status_now == 'unknown':
+        return 'unknown'
+    if status_now == 'dead_end' or latest is None or latest < 3:
+        return 'red'
+    if status_now == 'tight' or latest < max(DEPARTURES):
+        return 'orange'
+    return 'green'
 
 
-def check_places(zones):
+def check_places(zones, now=None):
     # Bewertet für jede Abfahrtszeit h, als wäre "jetzt" = h
     if not zones:
         return {'state': 'no_fire', 'places': []}
-    key = tuple((h, hash(zones[h].wkb)) for h in sorted(zones))
-    hit = _cache.get(key)
-    if hit and time.time() - hit[0] < TTL:
-        return hit[1]
-    result = _check(zones)
-    if result['state'] == 'ok':
-        _cache.clear()
-        _cache[key] = (time.time(), result)
-    return result
-
-
-def _check(zones):
     danger = zones[max(zones)]
-    now = zones[min(zones)]
+    first = zones[min(zones)]
     parts = sorted(graph.parts_of(danger), key=lambda p: -p.area)
-    # Jeder Brandbereich hat seine eigenen Kacheln, insgesamt höchstens MAX_TILES
-    tile_sets, total = [], 0
+    # Jeder Brandbereich hat seinen eigenen Ausschnitt, insgesamt höchstens MAX_TILES
+    sections, total = [], 0
     for part in parts:
         ts = graph.tiles_for(part.bounds)
-        if total + len(ts) > MAX_TILES and tile_sets:
+        if total + len(ts) > MAX_TILES and sections:
             break
-        tile_sets.append((part, ts))
+        sections.append((part, ts))
         total += len(ts)
-    all_tiles = list(dict.fromkeys(t for _, ts in tile_sets for t in ts))
-    missing = graph.request_tiles(all_tiles)
-    if missing:
-        return {'state': 'preparing', 'ready': len(all_tiles) - len(missing),
-                'total': len(all_tiles), 'places': []}
+    if any(graph.missing_tiles(ts) for _, ts in sections) or not get_places():
+        return {'state': 'unavailable', 'places': []}
     cand = []
-    for part, ts in tile_sets:
-        # Nur Orte bis ca. 10 km um die Zone, ihre Straßen liegen noch in den Kacheln
+    for i, (part, ts) in enumerate(sections):
+        # Nur Orte bis ca. 10 km um die Zone
         near = part.buffer(0.1)
         for p in get_places():
-            if near.contains(Point(p['lon'], p['lat'])):
-                cand.append((now.distance(Point(p['lon'], p['lat'])), p, ts))
+            pt = Point(p['lon'], p['lat'])
+            if near.contains(pt):
+                cand.append((first.distance(pt), p, i))
     cand.sort(key=lambda c: c[0])
-    out, seen = [], set()
-    for _, p, ts in cand:
-        if len(out) >= MAX_PLACES:
+    chosen, seen = [], set()
+    for dist, p, i in cand:
+        if len(chosen) >= MAX_PLACES:
             break
-        if (p['lon'], p['lat'], p['name']) in seen:
-            continue
-        seen.add((p['lon'], p['lat'], p['name']))
+        key = (p['lon'], p['lat'], p['name'])
+        if key not in seen:
+            seen.add(key)
+            chosen.append((dist, p, i))
+    now = now or db.now()
+    results = {}
+    for dist, p, i in sorted(chosen, key=lambda c: c[2]):  # pro Ausschnitt, damit der Speicher greift
+        ts = sections[i][1]
         by_h = {}
-        for h in sorted(zones):
+        for h in DEPARTURES:
+            if h not in zones:
+                continue
             rel = {k - h: v for k, v in zones.items() if k >= h}
             by_h[h] = status(graph.escape_route((p['lon'], p['lat']), rel, ts, PLACE_CUTOFF))
         ok_hours = [h for h, st in by_h.items() if st == 'ok']
-        out.append({**p, 'status_now': by_h[min(zones)], 'by_hour': by_h,
-                    'latest_departure_h': max(ok_hours) if ok_hours else None})
+        latest = max(ok_hours) if ok_hours else None
+        now_status = by_h[min(by_h)]
+        results[(p['lon'], p['lat'], p['name'])] = {
+            **p, 'status_now': now_status, 'by_hour': by_h, 'latest_departure_h': latest,
+            'level': level(now_status, latest),
+            'leave_by': db.iso(now + timedelta(hours=latest)) if latest is not None else None}
+    out = [results[(p['lon'], p['lat'], p['name'])] for _, p, _ in chosen]
     return {'state': 'ok', 'places': out}

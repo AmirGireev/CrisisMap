@@ -31,6 +31,8 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS events (
             id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, severity REAL,
             ts TEXT, valid_until TEXT, source TEXT, props TEXT)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS results (
+            key TEXT PRIMARY KEY, ts TEXT, data TEXT)''')
         cols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
         if 'valid_until' not in cols:
             # Alte Tabelle ohne Haltbarkeit: Spalten ergänzen, alte Zeilen sind nicht mehr gültig
@@ -69,6 +71,23 @@ def sync_source(source, keep_ids):
         q = 'DELETE FROM events WHERE source=?' + (
             ' AND id NOT IN (%s)' % ','.join('?' * len(keep)) if keep else '')
         return c.execute(q, (source, *keep)).rowcount
+
+
+def save_result(key, obj):
+    # Vorberechnete Ergebnisse (Zonen, Orts-Warnungen) als JSON ablegen
+    init()
+    with closing(conn()) as c, c:
+        c.execute('INSERT OR REPLACE INTO results (key, ts, data) VALUES (?,?,?)',
+                  (key, iso(now()), json.dumps(obj)))
+
+
+def load_result(key):
+    init()
+    with closing(conn()) as c:
+        r = c.execute('SELECT ts, data FROM results WHERE key=?', (key,)).fetchone()
+    if not r:
+        return None
+    return datetime.fromisoformat(r['ts'].replace('Z', '+00:00')), json.loads(r['data'])
 
 
 def list_events(type=None):

@@ -27,8 +27,8 @@ export function alertText(a: ProtectedAlert): string {
   return `Fire may reach ${a.area_name} (${a.area_code}) ${a.hours === 0 ? 'now' : `within ${a.hours} h`} (estimate)`;
 }
 
-export type Place = { name: string; lon: number; lat: number; status_now: string;
-  latest_departure_h: number | null };
+export type Place = { name: string; lon: number; lat: number; status_now: string; level: string;
+  latest_departure_h: number | null; leave_by: string | null };
 
 export type Toggles = {
   fire: boolean; quake: boolean; storm: boolean; group: boolean;
@@ -50,9 +50,19 @@ export const EVENT_TYPES: { id: string; key: 'fire' | 'quake' | 'storm'; color: 
 export const PROTECTED_COLOR = '#2b8a3e';
 
 export const PLACE_COLOR: Record<string, string> = {
-  dead_end: '#c92a2a', tight: '#f76707', ok: '#2b8a3e', unknown: '#868e96' };
+  red: '#c92a2a', orange: '#f76707', green: '#2b8a3e', unknown: '#868e96' };
 export const PLACE_LABEL: Record<string, string> = {
-  dead_end: 'May be cut off', tight: 'Escape is tight', ok: 'Escape open', unknown: 'Unknown' };
+  red: 'Cut off or leave now', orange: 'Leave soon', green: 'Escape open', unknown: 'Unknown' };
+
+export function leaveText(p: Place): string {
+  if (p.level === 'green') return 'Escape route open (estimate)';
+  if (p.level === 'unknown') return 'No road data for this place';
+  if (p.status_now === 'dead_end') return 'May already be cut off (estimate)';
+  if (p.latest_departure_h == null || String(p.latest_departure_h) === 'null') return 'No safe departure time found (estimate)';
+  if (Number(p.latest_departure_h) === 0 || !p.leave_by) return 'Leave now (estimate)';
+  const t = new Date(p.leave_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `Leave by ${t} at the latest (estimate)`;
+}
 
 export const fc = (features: object[]) => ({ type: 'FeatureCollection', features }) as never;
 
@@ -68,7 +78,6 @@ export function describeEscape(r: { state: string; minutes?: number; slack_min?:
     case 'no_roads': return 'No road found near this point.';
     case 'outside': return 'Please click inside Portugal.';
     case 'no_fire': return 'No active fire, so there is nothing to flee from.';
-    case 'preparing': return `Preparing road data for this area (first time only, can take several minutes): ${r.ready} of ${r.total} map tiles ready.`;
-    default: return 'Route not available.';
+    default: return 'Route currently unavailable.';
   }
 }

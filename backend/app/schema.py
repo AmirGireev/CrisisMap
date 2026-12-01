@@ -67,7 +67,7 @@ class ProtectedAlert(Strict):
 
 
 class Route(Strict):
-    state: Literal['ok', 'safe', 'dead_end', 'no_roads', 'unavailable']
+    state: Literal['ok', 'safe', 'dead_end', 'no_roads', 'unavailable', 'outside', 'no_fire']
     minutes: float | None = Field(default=None, ge=0)
     slack_min: float | None = None
     line: dict | None = None
@@ -88,6 +88,8 @@ class PlaceWarning(Strict):
     status_now: Literal['ok', 'tight', 'dead_end', 'unknown']
     by_hour: dict[int, Literal['ok', 'tight', 'dead_end', 'unknown']] = Field(default_factory=dict)
     latest_departure_h: int | None = Field(default=None, ge=0, le=48)
+    leave_by: str | None = Field(default=None, max_length=40)
+    level: Literal['red', 'orange', 'green', 'unknown'] = 'unknown'
     estimate: Literal[True] = True
 
 
