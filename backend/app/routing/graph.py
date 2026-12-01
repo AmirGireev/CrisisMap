@@ -4,9 +4,10 @@ import json
 import math
 import os
 
-import networkx as nx
 import numpy as np
 import shapely
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 from shapely.geometry import Point, box, shape
 from shapely.ops import unary_union
 
@@ -84,12 +85,20 @@ def _prepare(tiles):
     offs = np.cumsum([0] + [len(p['nid']) for p in parts])
     u = np.concatenate([inv[o + p['u']] for o, p in zip(offs, parts)])
     v = np.concatenate([inv[o + p['v']] for o, p in zip(offs, parts)])
-    t = np.concatenate([p['t'] for p in parts])
-    G = nx.DiGraph()
-    G.add_nodes_from(range(len(uniq)))
-    G.add_weighted_edges_from(zip(u.tolist(), v.tolist(), t.tolist()), weight='travel_time')
-    return {'G': G, 'ids': np.arange(len(uniq)), 'xs': xy[first, 0].astype(float),
-            'ys': xy[first, 1].astype(float)}
+    t = np.concatenate([p['t'] for p in parts]).astype(np.float64)
+    # Kanten, die in zwei Kacheln stehen (Überlappung), nur einmal, mit der kürzesten Zeit
+    key = u.astype(np.int64) * len(uniq) + v
+    order = np.lexsort((t, key))
+    key = key[order]
+    keep = order[np.r_[True, key[1:] != key[:-1]]]
+    return make_prep(xy[first, 0].astype(float), xy[first, 1].astype(float), u[keep], v[keep], t[keep])
+
+
+def make_prep(xs, ys, u, v, t):
+    # Ein Ausschnitt als Zahlenfelder: Koordinaten der Kreuzungen und Kanten (von, nach, Sekunden)
+    return {'xs': np.asarray(xs, dtype=float), 'ys': np.asarray(ys, dtype=float), 'n': len(xs),
+            'u': np.asarray(u, dtype=np.int64), 'v': np.asarray(v, dtype=np.int64),
+            't': np.asarray(t, dtype=np.float64)}
 
 
 @functools.lru_cache(maxsize=1)
@@ -122,17 +131,13 @@ def km_between(lon1, lat1, lon2, lat2):
 
 
 def _nearest(prep, lon, lat):
-    # Nächster Knoten per k-d-Baum, der Baum wird pro Ausschnitt nur einmal gebaut
-    if 'tree' not in prep:
-        from scipy.spatial import cKDTree
-        prep['cos'] = math.cos(math.radians(float(prep['ys'].mean())))
-        prep['tree'] = cKDTree(np.c_[prep['xs'] * prep['cos'], prep['ys']])
-    _, i = prep['tree'].query([lon * prep['cos'], lat])
-    return int(prep['ids'][i])
+    # Nächste Kreuzung, einfach über alle Punkte (Millisekunden, kein Suchbaum nötig)
+    cos = math.cos(math.radians(lat))
+    return int(np.argmin(((prep['xs'] - lon) * cos) ** 2 + (prep['ys'] - lat) ** 2))
 
 
 def _route(prep, start, zones, cutoff=None):
-    G, ids, xs, ys = prep['G'], prep['ids'], prep['xs'], prep['ys']
+    xs, ys, n = prep['xs'], prep['ys'], prep['n']
     s = _nearest(prep, start[0], start[1])
     if km_between(start[0], start[1], xs[s], ys[s]) > MAX_SNAP_KM:
         return {'state': 'no_roads'}
@@ -140,31 +145,33 @@ def _route(prep, start, zones, cutoff=None):
     inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
     if not inside[hmax][s]:
         return {'state': 'safe'}
-    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg
-    gone = inside[hmin]
+    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg (der Start bleibt)
+    gone = inside[hmin].copy()
     closed = closures()
     if closed is not None:
-        gone = gone | shapely.contains_xy(closed, xs, ys)
-    blocked = set(ids[gone].tolist()) - {s}
-    H = nx.subgraph_view(G, filter_node=lambda n: n not in blocked)
-    t_hit = {}  # Sekunden, bis das Feuer den Knoten erreicht
-    for h in sorted(zones):
-        for n in ids[inside[h]].tolist():
-            t_hit.setdefault(n, h * 3600)
-    safe = set(ids[~inside[hmax]].tolist()) - blocked
-    pred, dist = nx.dijkstra_predecessor_and_distance(H, s, weight='travel_time',
-                                                       cutoff=cutoff or CUTOFF)
-    for target in sorted(safe & set(dist), key=dist.get)[:300]:
-        path = [target]
+        gone |= shapely.contains_xy(closed, xs, ys)
+    gone[s] = False
+    ok = ~(gone[prep['u']] | gone[prep['v']])
+    graph = csr_matrix((prep['t'][ok], (prep['u'][ok], prep['v'][ok])), shape=(n, n))
+    dist, pred = dijkstra(graph, directed=True, indices=s, return_predecessors=True,
+                          limit=cutoff or CUTOFF)
+    t_hit = np.full(n, np.inf)  # Sekunden, bis das Feuer die Kreuzung erreicht
+    for h in sorted(zones, reverse=True):
+        t_hit[inside[h]] = h * 3600
+    cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist))[0]
+    for target in cand[np.argsort(dist[cand], kind='stable')][:300]:
+        path = [int(target)]
         while path[-1] != s:
-            path.append(pred[path[-1]][0])
+            path.append(int(pred[path[-1]]))
         path.reverse()
-        if all(dist[n] <= t_hit.get(n, float('inf')) for n in path):
-            slack = min((t_hit[n] - dist[n] for n in path if n in t_hit), default=None)
-            coords = [(float(xs[n]), float(ys[n])) for n in path]
-            return {'state': 'ok', 'line': {'type': 'LineString', 'coordinates': coords},
-                    'minutes': round(dist[target] / 60, 1),
-                    'slack_min': None if slack is None else round(slack / 60, 1)}
+        margin = t_hit[path] - dist[path]
+        if np.all(margin >= 0):
+            finite = margin[np.isfinite(margin)]
+            return {'state': 'ok',
+                    'line': {'type': 'LineString',
+                             'coordinates': [(float(xs[i]), float(ys[i])) for i in path]},
+                    'minutes': round(float(dist[target]) / 60, 1),
+                    'slack_min': round(float(finite.min()) / 60, 1) if len(finite) else None}
     return {'state': 'dead_end'}
 
 

@@ -22,17 +22,15 @@ def make_prep(west=True, east=True, travel=300):
         nodes.update({'W1': (-8.05, LAT), 'W2': (-8.10, LAT), 'W3': (-8.15, LAT)})
     if east:
         nodes.update({'E1': (-7.95, LAT), 'E2': (-7.90, LAT), 'E3': (-7.85, LAT)})
-    import networkx as nx
     ids = {n: i for i, n in enumerate(nodes)}
-    G = nx.DiGraph()
-    G.add_nodes_from(range(len(nodes)))
+    u, v = [], []
     chains = [['V', 'W1', 'W2', 'W3'] if west else [], ['V', 'E1', 'E2', 'E3'] if east else []]
     for chain in chains:
         for a, b in zip(chain, chain[1:]):
-            G.add_edge(ids[a], ids[b], travel_time=travel)
-            G.add_edge(ids[b], ids[a], travel_time=travel)
-    prep = {'G': G, 'ids': np.arange(len(nodes)),
-            'xs': np.array([x for x, _ in nodes.values()]), 'ys': np.array([y for _, y in nodes.values()])}
+            u += [ids[a], ids[b]]
+            v += [ids[b], ids[a]]
+    prep = graph.make_prep([x for x, _ in nodes.values()], [y for _, y in nodes.values()],
+                           u, v, [travel] * len(u))
     return prep, ids
 
 
@@ -185,10 +183,20 @@ def test_dateien_werden_gelesen_und_verbunden(roads):
     prepare_roads.save_tile((-32, 160), prepare_roads.build_arrays([
         way(2, [(12, -8.0, 39.8), (13, -7.99, 39.8), (14, -7.98, 39.8)])]))
     prep = graph._prepare(((-32, 159), (-32, 160)))
-    assert len(prep['ids']) == 5 and prep['G'].number_of_edges() == 8
+    assert prep['n'] == 5 and len(prep['u']) == 8
     zones = {0: box(-7.995, 39.79, -7.985, 39.81), 12: box(-7.995, 39.79, -7.97, 39.81)}
     r = graph._route(prep, (-7.99, 39.8), zones)
     assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] < -7.995
+
+
+def test_doppelte_kanten_aus_ueberlappung_zaehlen_einmal(roads):
+    # Dieselbe Straße steht in zwei Kacheln, die Fahrzeit darf nicht doppelt zählen
+    arr = prepare_roads.build_arrays([way(1, [(10, -8.02, 39.8), (11, -8.0, 39.8)])])
+    prepare_roads.save_tile((-32, 159), arr)
+    prepare_roads.save_tile((-32, 160), arr)
+    prep = graph._prepare(((-32, 159), (-32, 160)))
+    assert prep['n'] == 2 and len(prep['u']) == 2
+    assert prep['t'][0] == pytest.approx(float(arr['t'][0]))
 
 
 def test_ohne_strassendateien_klare_meldung(roads):
