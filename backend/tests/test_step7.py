@@ -12,7 +12,6 @@ from app import db, services
 from tests.conftest import make_event
 from app.main import app
 from app.routing import graph, places
-from app.wildlife import prepare_natura, refuge
 
 LAT, LON = 39.8, -8.0
 
@@ -252,66 +251,6 @@ def test_orte_waehrend_kacheln_fehlen(monkeypatch):
     assert places.check_places({}) == {'state': 'no_fire', 'places': []}
 
 
-# Rückzugsgebiete
-def area(code, x0, y0, x1, y1):
-    return {'code': code, 'name': 'Gebiet ' + code, 'geom': box(x0, y0, x1, y1)}
-
-
-def test_rueckzug_waehlt_naechstes_sicheres_gebiet():
-    origin = (-8.0, 39.8)
-    danger = box(-7.95, 39.7, -7.5, 39.9)  # Zone im Osten
-    areas = [area('ost', -7.6, 39.7, -7.4, 39.9),  # im Feuer
-             area('nordost', -7.9, 40.5, -7.8, 40.6),  # in Zugrichtung (Bogen < 90 Grad)
-             area('west_weit', -9.4, 39.7, -9.2, 39.9),
-             area('west_nah', -8.6, 39.7, -8.5, 39.9)]
-    r = refuge.nearest_refuge(origin, 90, danger, areas)
-    assert r['code'] == 'west_nah' and r['estimate'] is True
-    assert 200 < r['bearing_deg'] < 280 and 40 < r['distance_km'] < 70
-    assert r['line']['coordinates'][0] == [-8.0, 39.8]
-
-
-def test_rueckzug_nichts_gefunden():
-    assert refuge.nearest_refuge((-8.0, 39.8), 90, box(-9, 39, -7, 41), []) is None
-    assert refuge.nearest_refuge((-8.0, 39.8), 90, box(-9, 39, -7, 41),
-                                 [area('drin', -8.5, 39.5, -8.4, 39.6)]) is None
-
-
-def test_winkel_und_peilung():
-    assert refuge.angle_diff(350, 10) == 20
-    assert refuge.bearing((-8, 40), (-8, 41)) == pytest.approx(0, abs=0.5)
-    assert refuge.bearing((-8, 40), (-7, 40)) == pytest.approx(90, abs=1)
-    assert refuge.km_between((-8, 40), (-8, 41)) == pytest.approx(111.2, abs=0.5)
-
-
-def test_natura_datei_umwandeln(tmp_path):
-    import geopandas as gpd
-    g = gpd.GeoDataFrame({
-        'SITECODE': ['PTCON0001', 'ES0000001', 'PTZPE0001', 'PTCON0002'],
-        'SITENAME': ['Serra', 'Madrid', 'Meer', 'Azoren'],
-        'MARINE_PCT': [0.0, 0.0, 100.0, 0.0]},
-        geometry=[box(-8.2, 39.7, -8.0, 39.9), box(-4, 40, -3.9, 40.1),
-                  box(-10, 37, -9.9, 37.1), box(-28, 38, -27.9, 38.1)], crs=4326)
-    src = tmp_path / 'eea.gpkg'
-    g.to_file(src, driver='GPKG')
-    dst = tmp_path / 'pt.geojson'
-    assert prepare_natura.convert(str(src), str(dst)) == 1
-    feats = json.loads(dst.read_text(encoding='utf-8'))['features']
-    assert feats[0]['properties'] == {'SITECODE': 'PTCON0001', 'SITENAME': 'Serra'}
-
-
-def test_natura_datei_laden(tmp_path, monkeypatch):
-    f = tmp_path / 'n.geojson'
-    f.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
-        {'type': 'Feature', 'geometry': mapping(box(-8.2, 39.7, -8.0, 39.9)),
-         'properties': {'SITECODE': 'PT1', 'SITENAME': 'Serra'}},
-        {'type': 'Feature', 'geometry': mapping(box(0, 0, 1, 1)), 'properties': {}}]}))
-    monkeypatch.setattr(refuge, 'FILE', str(f))
-    refuge.load_areas.cache_clear()
-    out = refuge.load_areas()
-    refuge.load_areas.cache_clear()
-    assert [a['code'] for a in out] == ['PT1']
-
-
 # Endpunkte
 @pytest.fixture
 def tmp_db(tmp_path, monkeypatch):
@@ -337,27 +276,6 @@ def test_escape_endpunkt(tmp_db, monkeypatch):
 
 def test_warnings_endpunkt(tmp_db):
     assert TestClient(app).get('/warnings').json() == {'state': 'no_fire', 'places': []}
-
-
-def test_refuge_endpunkt(tmp_db, tmp_path, monkeypatch):
-    c = TestClient(app)
-    monkeypatch.setattr(refuge, 'FILE', str(tmp_path / 'fehlt.geojson'))
-    j = c.get('/refuge').json()
-    assert j['available'] is False and j['refuges'] == []
-    f = tmp_path / 'n.geojson'
-    f.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
-        {'type': 'Feature', 'geometry': mapping(box(-8.9, 39.7, -8.8, 39.9)),
-         'properties': {'SITECODE': 'PTW', 'SITENAME': 'West'}},
-        {'type': 'Feature', 'geometry': mapping(box(-7.4, 39.7, -7.3, 39.9)),
-         'properties': {'SITECODE': 'PTE', 'SITENAME': 'Ost'}}]}))
-    monkeypatch.setattr(refuge, 'FILE', str(f))
-    refuge.load_areas.cache_clear()
-    assert c.get('/refuge').json() == {'available': True, 'refuges': []}
-    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: [(20, 270)] * 24)
-    tmp_db.upsert([make_event('f', 'fire', LAT, LON, 5)])
-    j = c.get('/refuge').json()
-    refuge.load_areas.cache_clear()
-    assert [r['code'] for r in j['refuges']] == ['PTW'] and j['refuges'][0]['estimate'] is True
 
 
 def test_vorladen_kacheln_fuer_portugal(monkeypatch):

@@ -44,7 +44,7 @@ export default function HazardMap() {
   const [open, setOpen] = useState(true);
   const [status, setStatus] = useState('Loading...');
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [hourIdx, setHourIdx] = useState(1);
+  const [hourIdx, setHourIdx] = useState(0);
   const [forecastNote, setForecastNote] = useState('');
   const [protectedInfo, setProtectedInfo] = useState<ProtectedInfo | null>(null);
   const [escapeNote, setEscapeNote] = useState('');

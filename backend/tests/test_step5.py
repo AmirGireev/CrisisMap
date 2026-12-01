@@ -158,9 +158,9 @@ def test_build_forecast(monkeypatch):
 
 def test_speed_und_turn_faktor(monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: winds())
-    normal = services.build_forecast([pt(LAT, LON)], hours_list=(6,))[0]
-    schnell = services.build_forecast([pt(LAT, LON)], hours_list=(6,), speed_factor=2)[0]
-    gedreht = services.build_forecast([pt(LAT, LON)], hours_list=(6,), turn_deg=90)[0]
+    normal = services.build_forecast([pt(LAT, LON)], hours=(6,))[0]
+    schnell = services.build_forecast([pt(LAT, LON)], hours=(6,), speed_factor=2)[0]
+    gedreht = services.build_forecast([pt(LAT, LON)], hours=(6,), turn_deg=90)[0]
     assert schnell['core'].area > normal['core'].area
     assert abs(gedreht['spread_bearing'] - 180) < 1
 
@@ -168,7 +168,7 @@ def test_speed_und_turn_faktor(monkeypatch):
 def test_max_20_herde(monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: winds())
     punkte = [pt(37.5 + i * 0.2, -8.0) for i in range(25)]
-    out = services.build_forecast(punkte, hours_list=(3,))
+    out = services.build_forecast(punkte, hours=(3,))
     assert len({f['cluster'] for f in out}) == 20
 
 
@@ -178,7 +178,7 @@ def test_herd_ohne_wind_wird_uebersprungen(monkeypatch):
             raise RuntimeError('kaputt')
         return winds()
     monkeypatch.setattr(services, 'wind_forecast', mal_so)
-    out = services.build_forecast([pt(39.0, -8.0), pt(41.0, -8.0)], hours_list=(3,))
+    out = services.build_forecast([pt(39.0, -8.0), pt(41.0, -8.0)], hours=(3,))
     assert len({f['cluster'] for f in out}) == 1
 
 

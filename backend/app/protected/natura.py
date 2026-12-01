@@ -1,0 +1,63 @@
+# Liest die Natura-2000-Datei einmal und prüft, ob eine mögliche Feuerzone ein Schutzgebiet berühren kann.
+import functools
+import json
+import os
+
+from shapely import STRtree
+from shapely.geometry import mapping, shape
+
+from app.schema import ProtectedAlert
+
+FILE = os.environ.get('NATURA_FILE') or os.path.join(
+    os.path.dirname(__file__), '..', '..', 'data', 'natura2000_pt.geojson')
+
+
+def has_file():
+    return os.path.exists(FILE)
+
+
+@functools.lru_cache(maxsize=1)
+def load():
+    # Datei einmal prüfen und im Speicher halten, kaputte Einträge werden übersprungen
+    with open(FILE, encoding='utf-8') as f:
+        feats = json.load(f)['features']
+    areas = []
+    for ft in feats:
+        try:
+            p = ft['properties']
+            geom = shape(ft['geometry'])
+            if not geom.is_valid:
+                geom = geom.buffer(0)
+            code = str(p['SITECODE'])[:40]
+            if geom.is_empty or not code.startswith('PT'):
+                continue
+            areas.append({'code': code, 'name': str(p.get('SITENAME') or code)[:200],
+                          'type': str(p.get('SITETYPE') or '')[:10], 'geom': geom})
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    tree = STRtree([a['geom'] for a in areas])
+    geojson = {'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'geometry': mapping(a['geom']),
+         'properties': {'code': a['code'], 'name': a['name'], 'type': a['type']}} for a in areas]}
+    return areas, tree, geojson
+
+
+def geojson():
+    return load()[2]
+
+
+def alerts(forecast):
+    # Pro Brandherd und Gebiet nur der früheste Zeitpunkt, an dem die mögliche Zone das Gebiet berührt
+    if not has_file():
+        return []
+    areas, tree, _ = load()
+    first = {}
+    for z in forecast:
+        for i in tree.query(z['poly'], predicate='intersects'):
+            key = (z['cluster'], i)
+            if key not in first or z['hours'] < first[key]:
+                first[key] = z['hours']
+    out = [ProtectedAlert(cluster=c, area_code=areas[i]['code'], area_name=areas[i]['name'],
+                          hours=h).model_dump()
+           for (c, i), h in first.items()]
+    return sorted(out, key=lambda a: (a['hours'], a['area_name']))

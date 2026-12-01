@@ -4,8 +4,8 @@ import json
 import pytest
 from shapely.geometry import box, mapping
 
-from app import db, main
-from app.wildlife import habitat, refuge
+from app import db
+from app.protected import natura as natura_mod
 
 # Zwei Testgebiete: A liegt bei Sertã, B im Nordosten
 AREA_A = box(-8.05, 39.75, -7.85, 39.95)
@@ -13,10 +13,7 @@ AREA_B = box(-6.9, 41.0, -6.7, 41.2)
 
 
 def clear_caches():
-    refuge.load_areas.cache_clear()
-    habitat.areas_tree.cache_clear()
-    habitat.target_cells.cache_clear()
-    main._protected_geojson.cache_clear()
+    natura_mod.load.cache_clear()
 
 
 @pytest.fixture
@@ -27,7 +24,7 @@ def natura(tmp_path, monkeypatch):
          'properties': {'SITECODE': 'PTA', 'SITENAME': 'Serra A'}},
         {'type': 'Feature', 'geometry': mapping(AREA_B),
          'properties': {'SITECODE': 'PTB', 'SITENAME': 'Serra B'}}]}))
-    monkeypatch.setattr(refuge, 'FILE', str(f))
+    monkeypatch.setattr(natura_mod, 'FILE', str(f))
     clear_caches()
     yield f
     clear_caches()

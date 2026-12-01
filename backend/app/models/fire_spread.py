@@ -4,7 +4,7 @@ import math
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-# Platzhalter, in Schritt 14 an echten Bränden prüfen
+# Platzhalter, in Schritt 11 an echten Bränden prüfen
 K_BASE, K_WIND, LB_PER_KMH, LB_MAX = 0.1, 0.15, 0.1, 8
 # Unsicherheit wächst mit der Vorhersagezeit
 DIR_BASE, DIR_PER_H, DIR_MAX = 15, 2, 45  # Grad

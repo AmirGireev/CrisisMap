@@ -6,8 +6,8 @@ export const AREA = [-13.0, 35.0, -5.5, 43.0];
 // Festland, bestimmt den kleinsten erlaubten Zoom
 export const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
 
-export const HOURS = [0, 3, 6, 12];
-export const HOUR_LABELS = ['Now', '+3 h', '+6 h', '+12 h'];
+export const HOURS = [3, 6, 12];
+export const HOUR_LABELS = ['+3 h', '+6 h', '+12 h'];
 
 export type ProtectedZone = { cluster: string; hours: number; level: string;
   incomplete: boolean; areas: string[] };

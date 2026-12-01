@@ -7,7 +7,7 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
 
-PACKAGES = ["app", "app.ingest", "app.models", "app.wildlife",
+PACKAGES = ["app", "app.ingest", "app.models", "app.protected",
             "app.routing", "app.report", "app.validation"]
 
 LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "sklearn",

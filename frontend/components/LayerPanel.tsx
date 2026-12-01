@@ -86,7 +86,7 @@ export default function LayerPanel(p: Props) {
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Fire danger (estimates)</div>
-          <Row label="Fire spread zones" checked={on.forecast} onChange={(v) => set('forecast', v)} />
+          <Row label="Forecast" checked={on.forecast} onChange={(v) => set('forecast', v)} />
           {on.forecast && (
             <div className={styles.sub}>
               <input className={styles.slider} type="range" min={0} max={HOURS.length - 1} step={1}
@@ -96,11 +96,11 @@ export default function LayerPanel(p: Props) {
               <div className={styles.chips}>
                 <span className={styles.chip}>
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(224,49,49,0.55)' }} />
-                  Likely zone
+                  Likely zone (estimate)
                 </span>
                 <span className={styles.chip}>
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(250,82,82,0.3)' }} />
-                  Possible zone
+                  Possible zone (estimate)
                 </span>
                 <span className={styles.chip}>
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: '#f76707' }} />
