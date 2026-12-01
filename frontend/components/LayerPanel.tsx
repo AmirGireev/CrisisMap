@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import styles from './LayerPanel.module.css';
 import {
-  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
+  EVENT_TYPES, HOURS, HOUR_LABELS, uniqueAlerts, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
   type ProtectedInfo, type Toggles,
 } from './mapConfig';
 
@@ -22,36 +22,25 @@ type Props = {
   setOpen: (o: boolean) => void;
 };
 
-function Row({ label, checked, onChange, color, square, badge }: {
+function Row({ label, checked, onChange, color, square, badge, alert }: {
   label: string; checked: boolean; onChange: (v: boolean) => void; color?: string;
-  square?: boolean; badge?: ReactNode;
+  square?: boolean; badge?: ReactNode; alert?: boolean;
 }) {
   return (
     <label className={styles.row}>
       {color && <span className={`${styles.swatch} ${square ? styles.swatchSquare : ''}`}
         style={{ background: color }} />}
       <span className={styles.rowLabel}>{label}</span>
-      {badge !== undefined && <span className={styles.badge}>{badge}</span>}
+      {badge !== undefined && <span className={`${styles.badge} ${alert ? styles.badgeAlert : ''}`}>{badge}</span>}
       <input className={styles.switch} type="checkbox" checked={checked}
         onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }
 
-// Pro Brand: ab wann die mögliche Zone ein Schutzgebiet erreichen kann
-function firstHits(info: ProtectedInfo | null) {
-  const best = new Map<string, { hours: number; areas: string[] }>();
-  for (const z of info?.zones ?? []) {
-    if (z.areas.length === 0) continue;
-    const cur = best.get(z.cluster);
-    if (!cur || z.hours < cur.hours) best.set(z.cluster, { hours: z.hours, areas: z.areas });
-  }
-  return [...best.values()];
-}
-
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
-  const hits = firstHits(p.protectedInfo);
+  const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);
 
   if (!p.open) {
     return (
@@ -102,10 +91,6 @@ export default function LayerPanel(p: Props) {
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(250,82,82,0.3)' }} />
                   Possible zone (estimate)
                 </span>
-                <span className={styles.chip}>
-                  <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: '#f76707' }} />
-                  Touches a protected area
-                </span>
               </div>
               <div className={styles.note}>{p.forecastNote} · Wind data: Open-Meteo</div>
             </div>
@@ -143,18 +128,8 @@ export default function LayerPanel(p: Props) {
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Protected areas</div>
           <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} square
-            checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)} />
-          {p.protectedInfo?.available && (
-            <div className={`${styles.note} ${styles.sub}`}>
-              {hits.length === 0
-                ? 'No fire is expected to reach a protected area. Warnings appear here automatically.'
-                : hits.map((h, i) => (
-                  <div key={i}>
-                    Fire may reach {h.areas.slice(0, 2).join(', ')} {h.hours === 0 ? 'now' : `within ${h.hours} h`} (estimate)
-                  </div>
-                ))}
-            </div>
-          )}
+            checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)}
+            badge={hits.length > 0 ? hits.length : undefined} alert />
         </div>
       </div>
 

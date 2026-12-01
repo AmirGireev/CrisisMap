@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "CrisisMap",
-  description: "Live disaster map for Portugal with wildlife protection",
+  description: "Live disaster map for Portugal with fire forecast",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

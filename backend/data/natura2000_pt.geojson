@@ -1,0 +1,1 @@
+{"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[-8.2, 39.7], [-8.05, 39.7], [-8.05, 39.9], [-8.2, 39.9], [-8.2, 39.7]]]}, "properties": {"SITECODE": "PTTEST01", "SITENAME": "Serra Test", "SITETYPE": "B"}}]}

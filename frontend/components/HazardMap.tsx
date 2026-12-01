@@ -6,7 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
 import {
   API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
-  describeEscape, fc, type Place, type ProtectedInfo, type Toggles,
+  alertText, describeEscape, fc, uniqueAlerts, type Place, type ProtectedInfo, type Toggles,
 } from './mapConfig';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
@@ -119,10 +119,7 @@ export default function HazardMap() {
       map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
         paint: {
-          // Rot, orange wenn die Zone ein Schutzgebiet trifft
-          'fill-color': ['match', ['coalesce', ['get', 'level'], 'none'],
-            'highly_critical', '#f76707', 'critical', '#f76707', '#fa5252'],
-          'fill-opacity': 0.2 } });
+          'fill-color': '#fa5252', 'fill-opacity': 0.2 } });
       map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
         paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } });
@@ -258,6 +255,11 @@ export default function HazardMap() {
           `Valid until: ${fmtTime(p.valid_until)}`, `Source: ${p.source}`]);
         return;
       }
+      const area = map.queryRenderedFeatures(e.point, { layers: has(['protected-fill']) });
+      if (area.length) {
+        const p = area[0].properties as { name: string; code: string };
+        showPopup(map, e.lngLat, p.name, [`Code: ${p.code}`, 'Natura 2000 protected area']);
+      }
     });
     for (const id of [...clusterLayers, 'places']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -308,13 +310,17 @@ export default function HazardMap() {
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch(`${API}/wildlife`);
-        if (!res.ok) throw new Error(String(res.status));
-        const json = await res.json();
-        (map.getSource('zones') as GeoJSONSource).setData(json.geojson);
-        const n = new Set(json.geojson.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
+        const [zonesRes, alertsRes] = await Promise.all([
+          fetch(`${API}/forecast`), fetch(`${API}/protected-alerts`)]);
+        if (!zonesRes.ok) throw new Error(String(zonesRes.status));
+        const zones = await zonesRes.json();
+        (map.getSource('zones') as GeoJSONSource).setData(zones);
+        const n = new Set(zones.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
         if (!alive) return;
-        setProtectedInfo({ available: json.available, zones: json.zones });
+        if (alertsRes.ok) {
+          const a = await alertsRes.json();
+          if (alive) setProtectedInfo({ available: a.available, alerts: a.alerts });
+        }
         setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
       } catch {
         if (alive) setForecastNote('Forecast not available');
@@ -382,21 +388,17 @@ export default function HazardMap() {
   }, [ready, on.protectedAreas]);
 
   // Warnung: eine mögliche Feuerzone kann ein Schutzgebiet erreichen
-  const hits = (protectedInfo?.available ? protectedInfo.zones : [])
-    .filter((z) => z.areas.length > 0);
-  const firstHit = hits.length ? hits.reduce((a, b) => (b.hours < a.hours ? b : a)) : null;
-  const hitAreas = [...new Set(hits.flatMap((z) => z.areas))];
+  const alerts = uniqueAlerts(protectedInfo?.available ? protectedInfo.alerts : []);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
-      {firstHit && (
+      {alerts.length > 0 && (
         <div role="status" style={{ position: 'absolute', top: 12, left: 12,
-          maxWidth: 'min(420px, calc(100vw - 400px))', padding: '7px 12px', background: 'rgba(255,255,255,0.95)',
-          color: '#212529', borderLeft: '4px solid #f76707', borderRadius: 8, fontSize: 12.5,
-          lineHeight: 1.4, boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}>
-          Fire may reach {hitAreas.slice(0, 2).join(', ')}{hitAreas.length > 2 ? ` and ${hitAreas.length - 2} more` : ''}{' '}
-          {firstHit.hours === 0 ? 'now' : `within ${firstHit.hours} h`} (estimate)
+          maxWidth: 'min(420px, calc(100vw - 400px))', padding: '10px 14px', background: '#e03131',
+          color: '#fff', borderRadius: 8, fontSize: 14, fontWeight: 600,
+          lineHeight: 1.4, boxShadow: '0 2px 10px rgba(0,0,0,0.35)' }}>
+          {alertText(alerts[0])}{alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}
         </div>
       )}
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
