@@ -60,6 +60,9 @@ export default function HazardMap() {
       zoom: 6,
       maxZoom: 12,
       renderWorldCopies: false,
+      dragRotate: true,
+      maxPitch: 0,
+      pitchWithRotate: false,
     });
     mapRef.current = map;
     let timer: ReturnType<typeof setInterval>;
