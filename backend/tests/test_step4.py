@@ -224,9 +224,20 @@ def test_alte_tabelle_wird_umgestellt(tmp_path, monkeypatch):
         c.execute("INSERT INTO events VALUES ('alt','fire',39.8,-8.0,5,'x','{}')")
     db.init()
     assert db.list_events() == []
-    db.upsert([make_event('neu')])
-    assert [e['id'] for e in db.list_events()] == ['neu']
+    db.upsert([make_event('neu', props={'a': 1})])
+    row = db.list_events()[0]
+    assert row['id'] == 'neu' and row['props'] == '{"a": 1}' and row['source'] == 'test'
+    assert row['valid_until'].endswith('Z') and row['ts'].endswith('Z')
+    assert TestClient(app).get('/events').json()['features'][0]['properties']['props'] == {'a': 1}
     db.init()  # zweimal ist unproblematisch
+
+
+def test_kaputte_zeilen_werden_beim_start_entfernt(tmp_db):
+    with closing(db.conn()) as c, c:
+        c.execute("INSERT INTO events (id, type, lat, lon, severity, ts, valid_until, source, props) "
+                  "VALUES ('kaputt','fire',39,-8,1,'x','test','{}','x')")
+    db.init()
+    assert db.list_events() == []
 
 
 def test_sql_text_ist_nur_text(tmp_db):

@@ -37,6 +37,8 @@ def init():
             c.execute('ALTER TABLE events ADD COLUMN valid_until TEXT')
             c.execute('ALTER TABLE events ADD COLUMN source TEXT')
             c.execute('DELETE FROM events WHERE valid_until IS NULL')
+        # Zeilen mit kaputter Gültigkeit (nicht im Format JJJJ-MM-TTThh:mm:ssZ) sind unbrauchbar
+        c.execute("DELETE FROM events WHERE valid_until NOT LIKE '____-__-__T__:__:__Z'")
 
 
 def upsert(events):
@@ -48,7 +50,8 @@ def upsert(events):
                      ev.source, json.dumps(ev.props)))
     init()
     with closing(conn()) as c, c:
-        c.executemany('INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?)', rows)
+        c.executemany('INSERT OR REPLACE INTO events (id, type, lat, lon, severity, ts, valid_until, '
+                      'source, props) VALUES (?,?,?,?,?,?,?,?,?)', rows)
     return len(rows)
 
 
