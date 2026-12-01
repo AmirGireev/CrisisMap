@@ -5,6 +5,7 @@ import sys
 
 from shapely.geometry import mapping
 
+from app import region
 from app.protected import natura
 from app.region import BBOX_LAND
 
@@ -13,6 +14,10 @@ def convert(src, dst=natura.FILE):
     import geopandas as gpd
     g = gpd.read_file(src).to_crs(4326)
     col = {c.upper(): c for c in g.columns}
+    # Die EEA-Datei und die ICNF-Datei nennen die Felder etwas anders
+    for want, other in (('SITECODE', 'SITE_CODE'), ('SITENAME', 'SITE_NAME'), ('SITETYPE', 'TIPO')):
+        if want not in col and other in col:
+            col[want] = col[other]
     g = g[g[col['SITECODE']].astype(str).str.startswith('PT')]
     # Reine Meeresgebiete raus, sofern die Datei ein Meeres-Feld hat
     for name, c in col.items():
@@ -20,6 +25,8 @@ def convert(src, dst=natura.FILE):
             g = g[g[c].fillna(0) < 99]
     w, s, e, n = BBOX_LAND
     g = g.cx[w:e, s:n]
+    # Gebiete, die kein Land berühren (reines Meer), fallen weg
+    g = g[g.geometry.intersects(region.land_geometry())]
     g = g.assign(geometry=g.geometry.simplify(0.001))
     code = col['SITECODE']
     name = col.get('SITENAME', code)
