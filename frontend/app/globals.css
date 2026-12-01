@@ -47,3 +47,11 @@ a {
     color-scheme: dark;
   }
 }
+
+/* Info-Fenster der Karte: dunkle Schrift auf weißem Grund, auch im dunklen Modus */
+.maplibregl-popup-content {
+  color: #212529;
+  color-scheme: light;
+  font-size: 13px;
+  line-height: 1.4;
+}

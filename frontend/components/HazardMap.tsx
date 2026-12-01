@@ -1,13 +1,12 @@
-// Live-Karte von Portugal mit Ereignissen, Prognose, Tier-Ebenen, Fluchtrouten und Orts-Warnungen.
+// Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten und Orts-Warnungen.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
 import {
-  API, AREA, CATEGORY_LABEL, DEFAULT_ON, EVENT_TYPES, HAB_COLOR, HOURS, LAND, PLACE_COLOR, PROTECTED_COLOR,
-  PLACE_LABEL, describeEscape, fc, type HabitatInfo, type Place, type Refuge, type Species,
-  type Toggles, type Wildlife,
+  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
+  describeEscape, fc, type Place, type ProtectedInfo, type Toggles,
 } from './mapConfig';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
@@ -47,15 +46,11 @@ export default function HazardMap() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [hourIdx, setHourIdx] = useState(1);
   const [forecastNote, setForecastNote] = useState('');
-  const [wildlife, setWildlife] = useState<Wildlife | null>(null);
-  const [refuges, setRefuges] = useState<Refuge[]>([]);
-  const [refugeNote, setRefugeNote] = useState('');
+  const [protectedInfo, setProtectedInfo] = useState<ProtectedInfo | null>(null);
   const [escapeNote, setEscapeNote] = useState('');
   const escapeRef = useRef(false);
   const escapeToken = useRef(0);
   const [warnNote, setWarnNote] = useState('');
-  const [habitat, setHabitat] = useState<HabitatInfo | null>(null);
-  const [species, setSpecies] = useState('');
 
   useEffect(() => {
     const map = new MapLibreMap({
@@ -111,7 +106,7 @@ export default function HazardMap() {
         });
       }).catch(() => {});
 
-      // Schutzgebiete und Lebensraum stark gefährdeter Tiere, von unten nach oben
+      // Schutzgebiete (Natura 2000)
       map.addSource('protected', { type: 'geojson', data: fc([]) });
       map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected',
         layout: { visibility: 'none' },
@@ -119,31 +114,20 @@ export default function HazardMap() {
       map.addLayer({ id: 'protected-line', type: 'line', source: 'protected',
         layout: { visibility: 'none' },
         paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.2, 'line-opacity': 0.8 } });
-      map.addSource('habitat', { type: 'geojson', data: fc([]) });
-      map.addLayer({ id: 'hab', type: 'fill', source: 'habitat', layout: { visibility: 'none' },
-        paint: { 'fill-color': HAB_COLOR,
-          'fill-opacity': ['interpolate', ['linear'], ['get', 'en'], 5, 0.3, 60, 0.65] } });
-      map.addLayer({ id: 'hab-line', type: 'line', source: 'habitat', layout: { visibility: 'none' },
-        paint: { 'line-color': HAB_COLOR, 'line-width': 1.5 } });
-
       // Prognose-Zonen: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
       map.addSource('zones', { type: 'geojson', data: fc([]) });
       map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
         paint: {
-          // Rot, orange wenn die Zone ein Schutzgebiet trifft, dunkelrot bei hoher Gefahr
+          // Rot, orange wenn die Zone ein Schutzgebiet trifft
           'fill-color': ['match', ['coalesce', ['get', 'level'], 'none'],
-            'highly_critical', '#c92a2a', 'critical', '#f76707', '#fa5252'],
+            'highly_critical', '#f76707', 'critical', '#f76707', '#fa5252'],
           'fill-opacity': 0.2 } });
       map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones',
         layout: { visibility: 'none' },
         paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } });
 
-      // Rückzugsgebiete, Fluchtroute und Orte
-      map.addSource('refuge', { type: 'geojson', data: fc([]) });
-      map.addLayer({ id: 'refuge-line', type: 'line', source: 'refuge',
-        layout: { visibility: 'none' },
-        paint: { 'line-color': '#2b8a3e', 'line-width': 3, 'line-dasharray': [2, 2] } });
+      // Fluchtroute und Orte
       map.addSource('route', { type: 'geojson', data: fc([]) });
       map.addLayer({ id: 'route-casing', type: 'line', source: 'route',
         filter: ['==', ['geometry-type'], 'LineString'],
@@ -274,18 +258,6 @@ export default function HazardMap() {
           `Valid until: ${fmtTime(p.valid_until)}`, `Source: ${p.source}`]);
         return;
       }
-      const hab = map.queryRenderedFeatures(e.point, { layers: has(['hab']) });
-      if (hab.length) {
-        let sp = hab[0].properties.species as unknown;
-        if (typeof sp === 'string') sp = JSON.parse(sp);
-        let ar = hab[0].properties.areas as unknown;
-        if (typeof ar === 'string') ar = JSON.parse(ar);
-        showPopup(map, e.lngLat, 'Endangered species reported here',
-          (sp as Species[]).map((x) =>
-            `${x.name} · ${x.sightings} sightings · ${CATEGORY_LABEL[x.category] ?? x.category}`)
-            .concat(`Protected area: ${(ar as string[]).join(', ')}`,
-              'Estimate from past sightings, not a live count'));
-      }
     });
     for (const id of [...clusterLayers, 'places']) {
       map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -314,11 +286,7 @@ export default function HazardMap() {
     for (const id of ['zones-possible', 'zones-core']) {
       map.setLayoutProperty(id, 'visibility', on.forecast ? 'visible' : 'none');
     }
-    map.setLayoutProperty('refuge-line', 'visibility', on.alerts ? 'visible' : 'none');
     map.setLayoutProperty('places', 'visibility', on.warn ? 'visible' : 'none');
-    for (const id of ['hab', 'hab-line']) {
-      map.setLayoutProperty(id, 'visibility', on.habitat ? 'visible' : 'none');
-    }
     for (const id of ['protected-fill', 'protected-line']) {
       map.setLayoutProperty(id, 'visibility', on.protectedAreas ? 'visible' : 'none');
     }
@@ -333,11 +301,10 @@ export default function HazardMap() {
     }
   }, [ready, hourIdx]);
 
-  // Prognose und Gefahr für Schutzgebiete laden, solange Zonen oder Alarm gebraucht werden
-  const needZones = on.forecast || on.alerts;
+  // Prognose und automatische Schutzgebiets-Warnung, immer aktiv
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !ready || !needZones) return;
+    if (!map || !ready) return;
     let alive = true;
     const load = async () => {
       try {
@@ -347,7 +314,7 @@ export default function HazardMap() {
         (map.getSource('zones') as GeoJSONSource).setData(json.geojson);
         const n = new Set(json.geojson.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
         if (!alive) return;
-        setWildlife(json);
+        setProtectedInfo({ available: json.available, zones: json.zones });
         setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
       } catch {
         if (alive) setForecastNote('Forecast not available');
@@ -356,7 +323,7 @@ export default function HazardMap() {
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
-  }, [ready, needZones]);
+  }, [ready]);
 
   // Fluchtroute: Klick-Modus und Aufräumen
   useEffect(() => {
@@ -402,54 +369,6 @@ export default function HazardMap() {
     return () => { alive = false; clearTimeout(t); };
   }, [ready, on.warn]);
 
-  // Rückzugsgebiete für Tiere
-  useEffect(() => {
-    if (!ready || !on.alerts) return;
-    let alive = true;
-    const load = async () => {
-      try {
-        const res = await fetch(`${API}/refuge`);
-        if (!res.ok) throw new Error(String(res.status));
-        const r = await res.json();
-        if (!alive) return;
-        setRefuges(r.refuges);
-        setRefugeNote(r.available === false ? 'Refuge data (Natura 2000) not installed yet.' : '');
-      } catch {
-        if (alive) setRefugeNote('Refuge data not available.');
-      }
-    };
-    load();
-    const t = setInterval(load, 60_000);
-    return () => { alive = false; clearInterval(t); };
-  }, [ready, on.alerts]);
-
-  // Tier-Gebiete laden, solange eine der beiden Ebenen an ist
-  const needHabitat = on.habitat;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ready || !needHabitat) return;
-    let alive = true;
-    let t: ReturnType<typeof setTimeout>;
-    const load = async () => {
-      let next = 300_000;
-      try {
-        const res = await fetch(`${API}/habitat`);
-        if (!res.ok) throw new Error(String(res.status));
-        const r = await res.json();
-        if (!alive) return;
-        (map.getSource('habitat') as GeoJSONSource).setData(r.geojson);
-        setHabitat({ available: r.available, done: r.done, total: r.total, filling: r.filling,
-          species: r.species });
-        if (r.filling) next = 10_000;
-      } catch {
-        next = 30_000;
-      }
-      if (alive) t = setTimeout(load, next);
-    };
-    load();
-    return () => { alive = false; clearTimeout(t); };
-  }, [ready, needHabitat]);
-
   // Schutzgebiete einmal laden, wenn die Ebene zum ersten Mal an ist
   useEffect(() => {
     const map = mapRef.current;
@@ -461,50 +380,27 @@ export default function HazardMap() {
     return () => { alive = false; };
   }, [ready, on.protectedAreas]);
 
-  // Art-Filter für die Tier-Gebiete
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ready) return;
-    const f = (species ? ['in', species, ['array', ['get', 'names']]] : ['>', ['get', 'en'], 0]) as never;
-    map.setFilter('hab', f);
-    map.setFilter('hab-line', f);
-  }, [ready, species]);
-
-  // Rückzugsgebiete nur dort zeigen, wo die Tierstufe kritisch oder höher ist
-  const risky = new Set(wildlife ? wildlife.zones
-    .filter((z) => z.level === 'critical' || z.level === 'highly_critical').map((z) => z.cluster) : []);
-  const refugeShown = refuges.filter((r) => risky.has(r.cluster));
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ready) return;
-    (map.getSource('refuge') as GeoJSONSource).setData(fc(refugeShown.map((r) => ({
-      type: 'Feature', properties: { name: r.name }, geometry: r.line }))));
-  }, [ready, refuges, wildlife]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Alarm: hohe Gefahr in irgendeinem Zeitraum, erscheint automatisch
-  const alarmZones = on.alerts && wildlife
-    ? wildlife.zones.filter((z) => z.level === 'highly_critical') : [];
-  const alarmFrom = alarmZones.length ? Math.min(...alarmZones.map((z) => z.hours)) : 0;
-  const alarmSpecies = [...new Set(alarmZones.flatMap((z) => z.species.map((x) => x.name)))];
-  const alarmAreas = [...new Set(alarmZones.flatMap((z) => z.areas))];
+  // Warnung: eine mögliche Feuerzone kann ein Schutzgebiet erreichen
+  const hits = (protectedInfo?.available ? protectedInfo.zones : [])
+    .filter((z) => z.areas.length > 0);
+  const firstHit = hits.length ? hits.reduce((a, b) => (b.hours < a.hours ? b : a)) : null;
+  const hitAreas = [...new Set(hits.flatMap((z) => z.areas))];
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
-      {alarmZones.length > 0 && (
-        <div role="alert" style={{ position: 'absolute', top: 12, left: 12, maxWidth: 'min(520px, calc(100vw - 400px))',
-          padding: '10px 14px', background: '#c92a2a', color: '#fff', borderRadius: 12, fontSize: 13,
-          lineHeight: 1.4, boxShadow: '0 4px 14px rgba(0,0,0,0.35)' }}>
-          <strong>High danger for wildlife.</strong>{' '}
-          A fire may reach protected habitat ({alarmAreas.slice(0, 3).join(', ')}) of endangered
-          species ({alarmSpecies.slice(0, 3).join(', ')}) {alarmFrom === 0 ? 'now' : `within ${alarmFrom} h`}.
-          Estimate from sighting data, not a live count.
+      {firstHit && (
+        <div role="status" style={{ position: 'absolute', top: 12, left: 12,
+          maxWidth: 'min(420px, calc(100vw - 400px))', padding: '7px 12px', background: 'rgba(255,255,255,0.95)',
+          color: '#212529', borderLeft: '4px solid #f76707', borderRadius: 8, fontSize: 12.5,
+          lineHeight: 1.4, boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}>
+          Fire may reach {hitAreas.slice(0, 2).join(', ')}{hitAreas.length > 2 ? ` and ${hitAreas.length - 2} more` : ''}{' '}
+          {firstHit.hours === 0 ? 'now' : `within ${firstHit.hours} h`} (estimate)
         </div>
       )}
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
-        forecastNote={forecastNote} wildlife={wildlife} refugeShown={refugeShown}
-        refugeNote={refugeNote} escapeNote={escapeNote} warnNote={warnNote} habitat={habitat}
-        species={species} setSpecies={setSpecies} status={status} open={open} setOpen={setOpen} />
+        forecastNote={forecastNote} protectedInfo={protectedInfo} escapeNote={escapeNote}
+        warnNote={warnNote} status={status} open={open} setOpen={setOpen} />
     </div>
   );
 }

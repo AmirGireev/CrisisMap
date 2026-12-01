@@ -3,9 +3,8 @@
 import type { ReactNode } from 'react';
 import styles from './LayerPanel.module.css';
 import {
-  CATEGORY_LABEL, COMPASS, EVENT_TYPES, HAB_COLOR, HOURS, HOUR_LABELS, LEVELS, PLACE_COLOR,
-  PLACE_LABEL, PROTECTED_COLOR, type HabitatInfo, type Refuge, type Toggles, type Wildlife,
-  type WildlifeZone,
+  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
+  type ProtectedInfo, type Toggles,
 } from './mapConfig';
 
 type Props = {
@@ -15,14 +14,9 @@ type Props = {
   hourIdx: number;
   setHourIdx: (i: number) => void;
   forecastNote: string;
-  wildlife: Wildlife | null;
-  refugeShown: Refuge[];
-  refugeNote: string;
+  protectedInfo: ProtectedInfo | null;
   escapeNote: string;
   warnNote: string;
-  habitat: HabitatInfo | null;
-  species: string;
-  setSpecies: (s: string) => void;
   status: string;
   open: boolean;
   setOpen: (o: boolean) => void;
@@ -44,25 +38,20 @@ function Row({ label, checked, onChange, color, square, badge }: {
   );
 }
 
-const when = (h: number) => (h === 0 ? 'now' : `from +${h} h`);
-
-// Pro Brand: ab wann hohe Gefahr oder ein getroffenes Schutzgebiet droht
-function summarize(zones: WildlifeZone[]) {
-  const byCluster = new Map<string, WildlifeZone[]>();
-  for (const z of zones) byCluster.set(z.cluster, [...(byCluster.get(z.cluster) ?? []), z]);
-  return [...byCluster.entries()].map(([cluster, list]) => {
-    list.sort((a, b) => a.hours - b.hours);
-    const high = list.find((z) => z.level === 'highly_critical');
-    const hit = list.find((z) => z.level === 'critical');
-    const unknown = list.every((z) => z.level === 'unknown');
-    return { cluster, high, hit, unknown, last: list[list.length - 1],
-      incomplete: list.some((z) => z.incomplete) };
-  });
+// Pro Brand: ab wann die mögliche Zone ein Schutzgebiet erreichen kann
+function firstHits(info: ProtectedInfo | null) {
+  const best = new Map<string, { hours: number; areas: string[] }>();
+  for (const z of info?.zones ?? []) {
+    if (z.areas.length === 0) continue;
+    const cur = best.get(z.cluster);
+    if (!cur || z.hours < cur.hours) best.set(z.cluster, { hours: z.hours, areas: z.areas });
+  }
+  return [...best.values()];
 }
 
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
-  const alerts = p.wildlife ? summarize(p.wildlife.zones) : [];
+  const hits = firstHits(p.protectedInfo);
 
   if (!p.open) {
     return (
@@ -80,7 +69,7 @@ export default function LayerPanel(p: Props) {
       <div className={styles.header}>
         <div>
           <div className={styles.title}>CrisisMap Portugal</div>
-          <div className={styles.subtitle}>Live hazards and wildlife protection</div>
+          <div className={styles.subtitle}>Live hazards and fire forecast</div>
         </div>
         <button className={styles.collapse} onClick={() => p.setOpen(false)}>Hide</button>
       </div>
@@ -118,7 +107,7 @@ export default function LayerPanel(p: Props) {
                 </span>
                 <span className={styles.chip}>
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: '#f76707' }} />
-                  Zone touches a protected area
+                  Touches a protected area
                 </span>
               </div>
               <div className={styles.note}>{p.forecastNote} · Wind data: Open-Meteo</div>
@@ -155,79 +144,18 @@ export default function LayerPanel(p: Props) {
         </div>
 
         <div className={styles.section}>
-          <div className={styles.sectionTitle}>Wildlife protection</div>
-          <Row label="Wildlife alerts (automatic)" checked={on.alerts} onChange={(v) => set('alerts', v)} />
-          {on.alerts && (
-            <div className={styles.sub}>
-              <div className={styles.chips}>
-                {LEVELS.map((l) => (
-                  <span key={l.id} className={styles.chip}>
-                    <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: l.color }} />
-                    {l.label}
-                  </span>
+          <div className={styles.sectionTitle}>Protected areas</div>
+          <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} square
+            checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)} />
+          {p.protectedInfo?.available && (
+            <div className={`${styles.note} ${styles.sub}`}>
+              {hits.length === 0
+                ? 'No fire is expected to reach a protected area. Warnings appear here automatically.'
+                : hits.map((h, i) => (
+                  <div key={i}>
+                    Fire may reach {h.areas.slice(0, 2).join(', ')} {h.hours === 0 ? 'now' : `within ${h.hours} h`} (estimate)
+                  </div>
                 ))}
-              </div>
-              {!p.wildlife && <div className={styles.note}>Checking active fires...</div>}
-              {p.wildlife && !p.wildlife.available && (
-                <div className={styles.warn}>Needs the Natura 2000 file, see the to-do in the README.</div>
-              )}
-              {p.wildlife?.available && alerts.length === 0 && (
-                <div className={styles.note}>No active fire, so nothing threatens protected areas.</div>
-              )}
-              {p.wildlife?.available && alerts.map((a, i) => (
-                <div key={a.cluster} className={styles.zone}>
-                  <strong>Fire {i + 1}: {a.high
-                    ? `High danger ${when(a.high.hours)}`
-                    : a.hit ? `Protected area hit ${when(a.hit.hours)}`
-                      : 'No protected area in reach (next 12 h)'}</strong>
-                  {a.incomplete && <span className={styles.warn}> (data incomplete, still loading)</span>}
-                  {(a.high ?? a.hit) && <div>Area: {(a.high ?? a.hit)!.areas.join(', ')}</div>}
-                  {a.high && a.high.species.map((x) => (
-                    <div key={x.name}>
-                      <em>{x.name}</em> · {x.sightings} sightings · {CATEGORY_LABEL[x.category] ?? x.category}
-                    </div>
-                  ))}
-                  {p.refugeShown.filter((r) => r.cluster === a.cluster).map((r) => (
-                    <div key={r.code ?? r.name} className={styles.refuge}>
-                      Possible refuge (estimate): {r.name}, about {r.distance_km} km {COMPASS[Math.round(r.bearing_deg / 45) % 8]}.
-                      Straight line, not a route.
-                    </div>
-                  ))}
-                </div>
-              ))}
-              {p.refugeNote && <div className={styles.note}>{p.refugeNote}</div>}
-              <div className={styles.note}>
-                Estimate: a fire zone that reaches the home of endangered mammals or reptiles raises the alarm automatically.
-              </div>
-            </div>
-          )}
-
-          <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} square checked={on.protectedAreas}
-            onChange={(v) => set('protectedAreas', v)} />
-
-          <Row label="Endangered mammals and reptiles" color={HAB_COLOR} square checked={on.habitat}
-            onChange={(v) => set('habitat', v)} />
-          {on.habitat && (
-            <div className={styles.sub}>
-              <select className={styles.select} value={p.species} aria-label="Species filter"
-                onChange={(e) => p.setSpecies(e.target.value)}>
-                <option value="">All species</option>
-                {(p.habitat?.species ?? []).map((s) => (
-                  <option key={s.name} value={s.name}>
-                    {s.name} ({s.category}, {s.sightings})
-                  </option>
-                ))}
-              </select>
-              <div className={styles.note}>
-                {!p.habitat ? 'Loading...' : !p.habitat.available
-                  ? 'Needs the Natura 2000 file, see the to-do in the README.'
-                  : p.habitat.filling
-                    ? `Collecting sightings: ${p.habitat.done} of ${p.habitat.total} areas (first time only, the map fills in as data arrives).`
-                    : 'Squares inside protected areas with at least 5 sightings since 2015. Click a square for details.'}
-              </div>
-              <div className={styles.note}>
-                Only critically endangered and endangered mammals and reptiles. Estimate from sightings (GBIF), not live positions. Rare species are often hidden or blurred on purpose.
-              </div>
             </div>
           )}
         </div>
@@ -238,7 +166,7 @@ export default function LayerPanel(p: Props) {
         <div>
           Estimates only. Not an official warning: follow the fire service and civil protection.
         </div>
-        <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, GBIF, OpenStreetMap, EEA Natura 2000.</div>
+        <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000.</div>
       </div>
     </div>
   );
