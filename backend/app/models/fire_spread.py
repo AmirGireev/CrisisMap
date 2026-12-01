@@ -12,15 +12,18 @@ SPD_BASE, SPD_PER_H, SPD_MAX = 0.15, 0.02, 0.5  # Anteil
 
 
 def ellipse(lat, lon, wind_kmh, wind_from_deg, hours):
+    # Der Brandherd liegt im hinteren Brennpunkt: vorn weit, hinten kurz, bei Windstille rund
     head_km = (K_BASE + K_WIND * wind_kmh) * hours
     lb = min(1 + LB_PER_KMH * wind_kmh, LB_MAX)
-    a, b = head_km / 2, head_km / 2 / lb
+    e = math.sqrt(1 - 1 / lb ** 2)
+    a = head_km / (1 + e)
+    b = a / lb
     # Wind kommt VON ... das Feuer zieht DAHIN
     bearing = math.radians((wind_from_deg + 180) % 360)
     kx = 111.32 * math.cos(math.radians(lat))
     pts = []
     for t in range(0, 360, 10):
-        x = a * math.cos(math.radians(t)) + a  # entlang des Winds, Start hinten
+        x = a * math.cos(math.radians(t)) + a * e  # entlang des Winds, Mitte vor dem Herd
         y = b * math.sin(math.radians(t))  # quer dazu
         east = x * math.sin(bearing) + y * math.cos(bearing)
         north = x * math.cos(bearing) - y * math.sin(bearing)

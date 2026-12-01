@@ -48,6 +48,26 @@ def test_ellipse_start_am_herd():
     assert fs.ellipse(LAT, LON, 20, 270, 6).distance(Point(LON, LAT)) < 0.01
 
 
+def test_feuer_geht_auch_etwas_gegen_den_wind():
+    # Wind aus West: vorn (Osten) weit, hinten (Westen) kurz, aber nicht null
+    x0, _, x1, _ = fs.ellipse(LAT, LON, 20, 270, 6).bounds
+    vorn, hinten = x1 - LON, LON - x0
+    assert hinten > 0.0005 and vorn > 3 * hinten
+
+
+def test_schwacher_wind_gibt_runde_zone():
+    x0, y0, x1, y1 = fs.ellipse(LAT, LON, 0, 270, 6).bounds
+    kx = math.cos(math.radians(LAT))
+    assert abs((x1 - x0) * kx - (y1 - y0)) < 0.002
+    assert abs((x1 - LON) - (LON - x0)) < 1e-6
+
+
+def test_gegen_den_wind_waechst_mit_der_zeit():
+    def hinten(h):
+        return LON - fs.ellipse(LAT, LON, 10, 270, h).bounds[0]
+    assert hinten(12) > 1.8 * hinten(6) > 0
+
+
 def cluster():
     return clusters.fire_clusters([pt(LAT, LON)])[0]
 
