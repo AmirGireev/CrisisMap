@@ -28,9 +28,9 @@ export default function HazardMap() {
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [-8.0, 39.6],
       zoom: 6,
-      // Muss größer als das Fenster sein, sonst lässt sich die Karte nicht verschieben
-      maxBounds: [[-30.0, 25.0], [10.0, 55.0]],
-      minZoom: 5.5,
+      minZoom: 4,
+      maxZoom: 12,
+      renderWorldCopies: false,
     });
     let timer: ReturnType<typeof setInterval>;
     let alive = true;
@@ -58,14 +58,11 @@ export default function HazardMap() {
           'circle-opacity': 0.8,
         },
       });
-      // Graue Fläche über allem außerhalb Portugals und des Küstenmeers
-      map.addSource('mask', { type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({ id: 'mask', type: 'fill', source: 'mask',
-        paint: { 'fill-color': '#e9ecef', 'fill-opacity': 1 } }, 'events');
-      fetch(`${API}/region`).then((r) => r.json()).then((d) => {
-        (map.getSource('mask') as GeoJSONSource).setData(d);
-      }).catch(() => {});
+      // Alles außer Portugal wird in Wasserfarbe überdeckt, Punkte liegen darüber
+      map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
+      map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
+        'fill-color': map.getPaintProperty('water', 'fill-color') ?? '#9db9fa',
+        'fill-opacity': 1 } }, 'events');
       const load = async () => {
         try {
           const res = await fetch(`${API}/events`);
