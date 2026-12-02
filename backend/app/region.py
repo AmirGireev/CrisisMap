@@ -16,6 +16,8 @@ DATA = os.path.join(os.path.dirname(__file__), '..', 'data')
 GEOJSON_PATH = os.path.join(DATA, 'portugal_mainland.geojson')  # grob (Natural Earth)
 OSM_PATH = os.path.join(DATA, 'portugal_osm.geojson')  # genau (OpenStreetMap)
 SEA_PATH = os.path.join(DATA, 'portugal_sea.geojson')  # offenes Meer, nur für die Karten-Abdeckung
+COAST_PATH = os.path.join(DATA, 'portugal_coast.geojson')  # Küstenlinie des offenen Meeres
+FAR_PATH = os.path.join(DATA, 'portugal_far_coast.geojson')  # grobe Küsten der Nachbarländer
 SEA_AREA = (-10.4, 36.7, -6.1, 42.25)
 
 
@@ -62,7 +64,7 @@ def in_sea_box(lat, lon):
 def map_hole():
     # Portugal mit Flussmündungen und Lagunen, nur das offene Meer bleibt draußen (falls die Meeres-Datei da ist)
     if os.path.exists(SEA_PATH) and os.path.exists(OSM_PATH):
-        return _load(OSM_PATH).intersection(box(*SEA_AREA)).difference(_load(SEA_PATH))
+        return _load(OSM_PATH).intersection(box(*SEA_AREA)).difference(_load(SEA_PATH).buffer(0))
     return land_geometry()
 
 
@@ -72,6 +74,18 @@ def mask_geojson():
     hole = map_hole().buffer(0.0001).simplify(0.0001)
     return {'type': 'Feature', 'properties': {},
             'geometry': mapping(box(*WORLD).difference(hole))}
+
+
+def coast_features():
+    # Küstenlinie in Portugal (own=1) und die blasse Küste der Nachbarländer (own=0)
+    if not (os.path.exists(COAST_PATH) and os.path.exists(OSM_PATH) and os.path.exists(FAR_PATH)):
+        return []
+    lines = _load(COAST_PATH)
+    own_area = _load(OSM_PATH).intersection(box(*SEA_AREA)).buffer(0.003)
+    detail = box(*SEA_AREA).buffer(0.05)
+    far = _load(FAR_PATH).difference(detail).union(lines.difference(own_area))
+    parts = ((1, lines.intersection(own_area)), (0, far))
+    return [{'type': 'Feature', 'properties': {'own': own}, 'geometry': mapping(g)} for own, g in parts if not g.is_empty]
 
 
 @functools.lru_cache(maxsize=1)

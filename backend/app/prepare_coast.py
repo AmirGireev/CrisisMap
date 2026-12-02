@@ -1,4 +1,4 @@
-# Lädt einmal die Meeresflächen aus den Kartenkacheln und speichert das offene Meer als Datei für die Karten-Abdeckung.
+# Lädt einmal die Meeresflächen aus den Kartenkacheln und speichert das offene Meer und die Küstenlinie für die Karte.
 import gzip
 import json
 import math
@@ -7,13 +7,23 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
+from shapely import wkb
 from shapely.ops import unary_union
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'data', 'portugal_sea.geojson')
+DATA = os.path.join(os.path.dirname(__file__), '..', 'data')
+OUT = os.path.join(DATA, 'portugal_sea.geojson')
+OUT_COAST = os.path.join(DATA, 'portugal_coast.geojson')
+CACHE = os.path.join(DATA, 'raw', 'sea_tiles.wkb')
+FAR_CACHE = os.path.join(DATA, 'raw', 'far_tiles.wkb')
+OUT_FAR = os.path.join(DATA, 'portugal_far_coast.geojson')
 AREA = (-10.4, 36.7, -6.1, 42.25)
 FIRST_ZOOM = 8
 LAST_ZOOM = 11
 OPEN_RADIUS = 0.012
+EDGE = 0.003
+SMOOTH = 0.0012
+FAR_AREA = (-16.0, 32.0, 0.0, 46.0)
+FAR_ZOOM = 7
 EXTENT = 4096
 HEADERS = {'User-Agent': 'CrisisMap-prepare-coast'}
 
@@ -137,7 +147,7 @@ def _tile_box(z, x, y):
     return box(w, s, e, n)
 
 
-def _tile_range(z):
+def _tile_range(z, area):
     n = 2 ** z
 
     def tx(lng):
@@ -145,7 +155,7 @@ def _tile_range(z):
 
     def ty(lat):
         return int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-    return range(tx(AREA[0]), tx(AREA[2]) + 1), range(ty(AREA[3]), ty(AREA[1]) + 1)
+    return range(tx(area[0]), tx(area[2]) + 1), range(ty(area[3]), ty(area[1]) + 1)
 
 
 def _fetch(url, z, x, y):
@@ -171,10 +181,10 @@ def _inspect(url, tile):
     return tile, 'full' if full else 'mixed', polys
 
 
-def build():
+def download(area, first_zoom, last_zoom):
     url = requests.get('https://tiles.openfreemap.org/planet', headers=HEADERS, timeout=30).json()['tiles'][0]
-    xs, ys = _tile_range(FIRST_ZOOM)
-    todo = [(FIRST_ZOOM, x, y) for x in xs for y in ys]
+    xs, ys = _tile_range(first_zoom, area)
+    todo = [(first_zoom, x, y) for x in xs for y in ys]
     parts, total = [], 0
     with ThreadPoolExecutor(8) as pool:
         while todo:
@@ -184,7 +194,7 @@ def build():
                 z, x, y = tile
                 if kind == 'full':
                     parts.append(_tile_box(z, x, y))
-                elif kind == 'mixed' and z == LAST_ZOOM:
+                elif kind == 'mixed' and z == last_zoom:
                     conv = _lnglat(z, x, y)
                     for p in polys:
                         parts.append(Polygon([conv(*c) for c in p.exterior.coords],
@@ -193,25 +203,60 @@ def build():
                     nxt += [(z + 1, 2 * x + dx, 2 * y + dy) for dx in (0, 1) for dy in (0, 1)]
             print(f'Ebene fertig, {total} Kacheln', flush=True)
             todo = nxt
-    sea = unary_union(parts).intersection(box(*AREA))
+    return unary_union(parts).intersection(box(*area))
+
+
+def load_sea():
+    if os.path.exists(CACHE):
+        with open(CACHE, 'rb') as fh:
+            return wkb.loads(fh.read())
+    sea = download(AREA, FIRST_ZOOM, LAST_ZOOM)
+    with open(CACHE, 'wb') as fh:
+        fh.write(wkb.dumps(sea))
+    return sea
+
+
+def load_far():
+    if os.path.exists(FAR_CACHE):
+        with open(FAR_CACHE, 'rb') as fh:
+            return wkb.loads(fh.read())
+    far = download(FAR_AREA, FAR_ZOOM, FAR_ZOOM)
+    with open(FAR_CACHE, 'wb') as fh:
+        fh.write(wkb.dumps(far))
+    return far
+
+
+def shape_sea(sea):
+    # Nur das Meer, das am offenen Meer hängt (keine abgeschlossenen Teiche), und nur ein schmaler Rand um den offenen Teil
+    pieces = list(sea.geoms) if isinstance(sea, MultiPolygon) else [sea]
+    sea = max(pieces, key=lambda p: p.area)
     opened = sea.buffer(-OPEN_RADIUS).buffer(OPEN_RADIUS)
     pieces = list(opened.geoms) if isinstance(opened, MultiPolygon) else [opened]
     main = max(pieces, key=lambda p: p.area)
-    dark = sea.intersection(main.buffer(OPEN_RADIUS * 1.05)).simplify(0.0001)
-    return dark
+    dark = sea.intersection(main.buffer(EDGE)).buffer(-SMOOTH).buffer(SMOOTH)
+    parts = list(dark.geoms) if isinstance(dark, MultiPolygon) else [dark]
+    dark = unary_union([p for p in parts if p.intersects(main)])
+    dark = dark.simplify(0.0001)
+    coast = dark.boundary.intersection(box(*AREA).buffer(-0.02))
+    return dark, coast
 
 
 def _round(c):
     return [_round(x) for x in c] if isinstance(c, (list, tuple)) else round(c, 5)
 
 
+def _feature(g):
+    return {'type': 'Feature', 'properties': {},
+            'geometry': {'type': g.geom_type, 'coordinates': _round(mapping(g)['coordinates'])}}
+
+
 def write():
-    dark = build()
-    feature = {'type': 'Feature', 'properties': {},
-               'geometry': {'type': dark.geom_type, 'coordinates': _round(mapping(dark)['coordinates'])}}
-    with open(OUT, 'w', encoding='utf-8') as fh:
-        json.dump({'type': 'FeatureCollection', 'features': [feature]}, fh, separators=(',', ':'))
-    print('Geschrieben:', os.path.abspath(OUT), os.path.getsize(OUT) // 1024, 'KB')
+    dark, coast = shape_sea(load_sea())
+    far = load_far().boundary.intersection(box(*FAR_AREA).buffer(-0.05)).simplify(0.003)
+    for path, g in ((OUT, dark), (OUT_COAST, coast), (OUT_FAR, far)):
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump({'type': 'FeatureCollection', 'features': [_feature(g)]}, fh, separators=(',', ':'))
+        print('Geschrieben:', os.path.abspath(path), os.path.getsize(path) // 1024, 'KB')
 
 
 if __name__ == '__main__':

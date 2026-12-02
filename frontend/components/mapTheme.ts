@@ -7,9 +7,9 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 export const OUTSIDE_WATER = '#0d5aa7';
 
 // Linie rund um Portugal: Küste und Landgrenze
-const OUTLINE = '#1c2b33';
+export const OUTLINE = '#0f1c24';
 // Umrisse anderer Länder: helle, schwache Linien auf der dunklen Abdeckung
-const FAR_LINE = '#a9cdf5';
+export const FAR_LINE = '#a9cdf5';
 const IS_PORTUGAL = ['any', ['==', ['get', 'adm0_l'], 'PRT'], ['==', ['get', 'adm0_r'], 'PRT']];
 // Ein Teil der Grenze zu Spanien ist in den Kartendaten als umstritten markiert und trägt nur den Namen
 const IS_PT_DISPUTED = ['in', 'Portugal', ['coalesce', ['get', 'disputed_name'], '']];
@@ -86,21 +86,16 @@ function recolor(layers: Layer[]) {
   }
 }
 
-// Küstenlinie (unter der Abdeckung, so nur in Portugal sichtbar), Landgrenze und blasse Küsten der Nachbarländer (über der Abdeckung)
+export const OUTLINE_WIDTH = ['interpolate', ['linear'], ['zoom'], 3, 2, 8, 3, 12, 4.5];
+
+// Landgrenze von Portugal als eigene Linie über der Abdeckung, die Küste kommt aus einer eigenen Datei
 function addOutline(layers: Layer[]) {
-  const width = ['interpolate', ['linear'], ['zoom'], 3, 1.5, 8, 2.2, 12, 3];
-  const coast: Layer = { id: 'coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water',
-    filter: ['==', ['get', 'class'], 'ocean'], layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': OUTLINE, 'line-width': width } };
   const border = layers.find((l) => l.id === 'boundary_2');
-  const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
-  if (!border || firstSymbol < 0) return;
+  if (!border) return;
   const own: Layer = { ...border, id: 'boundary_pt', filter: ['all', ['==', ['get', 'admin_level'], 2],
     ['!=', ['get', 'maritime'], 1], ['any', IS_PORTUGAL, IS_PT_DISPUTED]],
-  paint: { 'line-color': OUTLINE, 'line-width': width } };
-  const far: Layer = { ...coast, id: 'coast_far', paint: { 'line-color': FAR_LINE, 'line-opacity': 0.4, 'line-width': 1 } };
-  layers.splice(layers.indexOf(border) + 1, 0, own, far);
-  layers.splice(firstSymbol, 0, coast);
+  paint: { 'line-color': OUTLINE, 'line-width': OUTLINE_WIDTH } };
+  layers.splice(layers.indexOf(border) + 1, 0, own);
 }
 
 // Bei einem Fehler gilt die normale Liberty-Karte

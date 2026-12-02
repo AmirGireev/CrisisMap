@@ -10,7 +10,7 @@ import MapCards from './MapCards';
 import StatusBar from './StatusBar';
 import WindFlow from './WindFlow';
 import { centroid, withExtras } from './zoneShapes';
-import { OUTSIDE_WATER, loadMapStyle } from './mapTheme';
+import { FAR_LINE, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo, uniqueAlerts,
@@ -134,8 +134,8 @@ async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
 function limitCamera(map: MapLibreMap) {
   map.on('move', () => {
     const c = map.getCenter();
-    const lng = Math.min(Math.max(c.lng, LAND[0][0] + 0.3), LAND[1][0] - 0.3);
-    const lat = Math.min(Math.max(c.lat, LAND[0][1] + 0.6), LAND[1][1] - 0.6);
+    const lng = Math.min(Math.max(c.lng, LAND[0][0]), LAND[1][0]);
+    const lat = Math.min(Math.max(c.lat, LAND[0][1]), LAND[1][1]);
     if (lng !== c.lng || lat !== c.lat) map.setCenter([lng, lat]);
   });
   const limitZoom = () => {
@@ -157,8 +157,15 @@ function addMask(map: MapLibreMap) {
     'fill-color': OUTSIDE_WATER, 'fill-opacity': 1 } }, firstId);
   // Brücken und Gebäude gehören unter die Abdeckung, nur die Grenzlinien bleiben darüber
   for (const l of layers.slice(firstSymbol)) {
-    if (l.type !== 'symbol' && !/^(boundary|coast_far)/.test(l.id)) map.moveLayer(l.id, 'mask');
+    if (l.type !== 'symbol' && !/^boundary/.test(l.id)) map.moveLayer(l.id, 'mask');
   }
+  // Küstenlinie von Portugal (dunkel) und blasse Küsten der Nachbarländer, über der Abdeckung
+  map.addSource('coast', { type: 'geojson', data: '/portugal-coast.geojson' });
+  const line = { 'line-cap': 'round', 'line-join': 'round' } as const;
+  map.addLayer({ id: 'coast-far', type: 'line', source: 'coast', filter: ['==', ['get', 'own'], 0], layout: line,
+    paint: { 'line-color': FAR_LINE, 'line-opacity': 0.4, 'line-width': 1 } }, 'boundary_3');
+  map.addLayer({ id: 'coast-pt', type: 'line', source: 'coast', filter: ['==', ['get', 'own'], 1], layout: line,
+    paint: { 'line-color': OUTLINE, 'line-width': OUTLINE_WIDTH as never } }, 'boundary_3');
   const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
   setVisible(map, labels, false);
   fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {
