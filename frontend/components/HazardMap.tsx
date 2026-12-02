@@ -12,7 +12,7 @@ import WindFlow from './WindFlow';
 import { centroid, withExtras } from './zoneShapes';
 import { OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
-  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
+  API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type Toggles,
   type WindSource,
@@ -130,20 +130,20 @@ async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
     zoom: Math.min(zoom + 0.5, 12) });
 }
 
-// Nur die Kartenmitte bleibt nahe Portugal, so beeinflusst es den Zoom nicht
+// Die Kartenmitte bleibt in Portugal, und man kann nur so weit herauszoomen, dass Portugal das Fenster noch füllt
 function limitCamera(map: MapLibreMap) {
   map.on('move', () => {
     const c = map.getCenter();
-    const lng = Math.min(Math.max(c.lng, AREA[0] - 5), AREA[2] + 5);
-    const lat = Math.min(Math.max(c.lat, AREA[1] - 5), AREA[3] + 5);
+    const lng = Math.min(Math.max(c.lng, LAND[0][0] + 0.3), LAND[1][0] - 0.3);
+    const lat = Math.min(Math.max(c.lat, LAND[0][1] + 0.6), LAND[1][1] - 0.6);
     if (lng !== c.lng || lat !== c.lat) map.setCenter([lng, lat]);
   });
-  // Kleinster Zoom: Portugal soll das Fenster noch zu etwa 60 % füllen
   const limitZoom = () => {
-    const cam = map.cameraForBounds(LAND, { padding: 80 });
-    if (cam?.zoom !== undefined) map.setMinZoom(Math.max(3.5, cam.zoom - 0.5));
+    const cam = map.cameraForBounds(LAND, { padding: 40 });
+    if (cam?.zoom !== undefined && Number.isFinite(cam.zoom)) map.setMinZoom(Math.max(4, cam.zoom - 0.3));
   };
   limitZoom();
+  map.on('load', limitZoom);
   map.on('resize', limitZoom);
 }
 
@@ -155,6 +155,10 @@ function addMask(map: MapLibreMap) {
   map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
   map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
     'fill-color': OUTSIDE_WATER, 'fill-opacity': 1 } }, firstId);
+  // Brücken und Gebäude gehören unter die Abdeckung, nur die Grenzlinien bleiben darüber
+  for (const l of layers.slice(firstSymbol)) {
+    if (l.type !== 'symbol' && !/^(boundary|coast_far)/.test(l.id)) map.moveLayer(l.id, 'mask');
+  }
   const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
   setVisible(map, labels, false);
   fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {

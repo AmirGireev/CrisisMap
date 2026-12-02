@@ -3,8 +3,6 @@ import type { ProtectedAlert } from '../lib/hazardModel';
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
-// Gebiet (west, süd, ost, nord), gleich wie BBOX_SEA im Backend
-export const AREA = [-13.0, 35.0, -5.5, 43.0];
 // Festland, bestimmt den kleinsten erlaubten Zoom
 export const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
 

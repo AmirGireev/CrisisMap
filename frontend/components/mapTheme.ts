@@ -3,12 +3,16 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
-// Das Meer außerhalb Portugals ist etwas dunkler als das Wasser in Portugal (Flüsse, Seen, Küste)
+// Das offene Meer und alles außerhalb Portugals liegt unter einer dunkleren Abdeckung, Wasser in Portugal bleibt hell
 export const OUTSIDE_WATER = '#0d5aa7';
 
 // Linie rund um Portugal: Küste und Landgrenze
 const OUTLINE = '#1c2b33';
+// Umrisse anderer Länder: helle, schwache Linien auf der dunklen Abdeckung
+const FAR_LINE = '#a9cdf5';
 const IS_PORTUGAL = ['any', ['==', ['get', 'adm0_l'], 'PRT'], ['==', ['get', 'adm0_r'], 'PRT']];
+// Ein Teil der Grenze zu Spanien ist in den Kartendaten als umstritten markiert und trägt nur den Namen
+const IS_PT_DISPUTED = ['in', 'Portugal', ['coalesce', ['get', 'disputed_name'], '']];
 
 type Layer = { id: string; type: string; source?: string; 'source-layer'?: string; filter?: unknown;
   layout?: Record<string, unknown>; paint?: Record<string, unknown> };
@@ -47,14 +51,18 @@ function recolor(layers: Layer[]) {
     else if (id === 'landcover_sand' || id === 'landcover_ice') paint['fill-color'] = T.sand;
     else if (/^landuse_(pitch|track)$/.test(id)) paint['fill-color'] = T.grass;
     else if (/^landuse_(cemetery|hospital|school)$/.test(id) || id === 'aeroway_fill') paint['fill-color'] = T.soft;
-    else if (id === 'water') paint['fill-color'] = ['match', ['get', 'class'], 'ocean', OUTSIDE_WATER, T.water];
+    else if (id === 'water') paint['fill-color'] = T.water;
     else if (/^waterway/.test(id) && l.type === 'line') paint['line-color'] = T.waterway;
     else if (id === 'building') paint['fill-color'] = T.building;
     else if (id === 'boundary_2') {
       // Grenzen anderer Länder sind kaum zu sehen, die Linie um Portugal kommt als eigene Ebene dazu
       l.filter = ['all', l.filter, ['!', IS_PORTUGAL]];
-      paint['line-color'] = T.boundary;
-      paint['line-opacity'] = 0.16;
+      paint['line-color'] = FAR_LINE;
+      paint['line-opacity'] = 0.4;
+    } else if (id === 'boundary_disputed') {
+      l.filter = ['all', l.filter, ['!', IS_PT_DISPUTED]];
+      paint['line-color'] = FAR_LINE;
+      paint['line-opacity'] = 0.4;
     } else if (/^boundary/.test(id) && l.type === 'line') {
       paint['line-color'] = T.boundary;
       paint['line-opacity'] = 0.22;
@@ -78,9 +86,9 @@ function recolor(layers: Layer[]) {
   }
 }
 
-// Küstenlinie (unter der Abdeckung, so nur in Portugal sichtbar) und Landgrenze (über der Abdeckung)
+// Küstenlinie (unter der Abdeckung, so nur in Portugal sichtbar), Landgrenze und blasse Küsten der Nachbarländer (über der Abdeckung)
 function addOutline(layers: Layer[]) {
-  const width = ['interpolate', ['linear'], ['zoom'], 3, 1.2, 8, 1.8, 12, 2.6];
+  const width = ['interpolate', ['linear'], ['zoom'], 3, 1.5, 8, 2.2, 12, 3];
   const coast: Layer = { id: 'coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water',
     filter: ['==', ['get', 'class'], 'ocean'], layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': OUTLINE, 'line-width': width } };
@@ -88,9 +96,10 @@ function addOutline(layers: Layer[]) {
   const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
   if (!border || firstSymbol < 0) return;
   const own: Layer = { ...border, id: 'boundary_pt', filter: ['all', ['==', ['get', 'admin_level'], 2],
-    ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1], IS_PORTUGAL],
+    ['!=', ['get', 'maritime'], 1], ['any', IS_PORTUGAL, IS_PT_DISPUTED]],
   paint: { 'line-color': OUTLINE, 'line-width': width } };
-  layers.splice(layers.indexOf(border) + 1, 0, own);
+  const far: Layer = { ...coast, id: 'coast_far', paint: { 'line-color': FAR_LINE, 'line-opacity': 0.4, 'line-width': 1 } };
+  layers.splice(layers.indexOf(border) + 1, 0, own, far);
   layers.splice(firstSymbol, 0, coast);
 }
 

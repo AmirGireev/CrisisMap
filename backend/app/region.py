@@ -15,6 +15,8 @@ WORLD = (-180.0, -85.06, 180.0, 85.06)
 DATA = os.path.join(os.path.dirname(__file__), '..', 'data')
 GEOJSON_PATH = os.path.join(DATA, 'portugal_mainland.geojson')  # grob (Natural Earth)
 OSM_PATH = os.path.join(DATA, 'portugal_osm.geojson')  # genau (OpenStreetMap)
+SEA_PATH = os.path.join(DATA, 'portugal_sea.geojson')  # offenes Meer, nur für die Karten-Abdeckung
+SEA_AREA = (-10.4, 36.7, -6.1, 42.25)
 
 
 def bbox_str(b):
@@ -57,10 +59,17 @@ def in_sea_box(lat, lon):
     return w <= lon <= e and s <= lat <= n
 
 
+def map_hole():
+    # Portugal mit Flussmündungen und Lagunen, nur das offene Meer bleibt draußen (falls die Meeres-Datei da ist)
+    if os.path.exists(SEA_PATH) and os.path.exists(OSM_PATH):
+        return _load(OSM_PATH).intersection(box(*SEA_AREA)).difference(_load(SEA_PATH))
+    return land_geometry()
+
+
 @functools.lru_cache(maxsize=1)
 def mask_geojson():
-    # Ganze Welt mit einem Loch in Form Portugals (ca. 30 m Toleranz)
-    hole = land_geometry().buffer(0.0003).simplify(0.0001)
+    # Ganze Welt mit einem Loch in Form Portugals (ca. 10 m Toleranz)
+    hole = map_hole().buffer(0.0001).simplify(0.0001)
     return {'type': 'Feature', 'properties': {},
             'geometry': mapping(box(*WORLD).difference(hole))}
 
