@@ -1,9 +1,8 @@
 # Tests für Natura-2000-Datei, Schutzgebiets-Ebene und automatischen Alarm (kleine Beispieldatei, kein Internet).
 import json
 
-import pytest
 from fastapi.testclient import TestClient
-from shapely.geometry import box, mapping
+from shapely.geometry import box, mapping, shape
 
 from app import services
 from app.main import app
@@ -21,7 +20,6 @@ def zone(cluster, hours, geom):
     return {'cluster': cluster, 'hours': hours, 'poly': geom, 'core': geom}
 
 
-# Alarm-Regel
 def test_ohne_datei_kein_alarm(tmp_path, monkeypatch):
     monkeypatch.setattr(nat, 'FILE', str(tmp_path / 'fehlt.geojson'))
     assert not nat.has_file()
@@ -68,7 +66,6 @@ def test_kaputte_eintraege_werden_uebersprungen(tmp_path, monkeypatch):
         nat.load.cache_clear()
 
 
-# Vorbereitung der Datei
 def test_natura_datei_umwandeln(tmp_path):
     import geopandas as gpd
     g = gpd.GeoDataFrame({
@@ -96,14 +93,12 @@ def test_meeresgebiete_fallen_weg_und_kueste_wird_abgeschnitten(tmp_path):
     g.to_file(src, driver='GPKG')
     dst = tmp_path / 'pt.geojson'
     assert prepare_natura.convert(str(src), str(dst)) == 2
-    from shapely.geometry import shape
     feats = {f['properties']['SITECODE']: shape(f['geometry'])
              for f in json.loads(dst.read_text(encoding='utf-8'))['features']}
     assert sorted(feats) == ['PT_KUESTE', 'PT_LAND']
     assert feats['PT_KUESTE'].bounds[0] > -9.0  # das Meer davor ist weg
 
 
-# Endpunkte
 def test_protected_ohne_datei(tmp_db, tmp_path, monkeypatch):
     monkeypatch.setattr(nat, 'FILE', str(tmp_path / 'fehlt.geojson'))
     r = TestClient(app).get('/protected').json()

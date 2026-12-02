@@ -22,6 +22,8 @@ export interface Zone {
   hours: number;
   band: 'core' | 'possible';
   geometry: Geometry;
+  wind_kmh: number | null;
+  wind_from: number | null;
   estimate: true;
 }
 

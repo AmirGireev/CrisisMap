@@ -28,7 +28,6 @@ NEAR_FIRE_KM = 1.5  # Straßen so nah am aktuellen Feuer sind sehr unbeliebt
 NEAR_FIRE_PEAK = 15.0  # Aufschlag direkt am Feuer, nimmt bis NEAR_FIRE_KM auf 1 ab
 
 
-# Kacheln
 @functools.lru_cache(maxsize=1)
 def land_tiles():
     land = region.land_geometry()
@@ -72,7 +71,6 @@ def roads_available():
     return os.path.isdir(ROADS_DIR) and any(f.endswith('.npz') for f in os.listdir(ROADS_DIR))
 
 
-# Straßen aus den Dateien
 @functools.lru_cache(maxsize=1)  # wenig Speicher, nur 1 Ausschnitt
 def _prepare(tiles):
     # Kacheln nacheinander lesen und gleich zusammenführen, damit nie alles doppelt im Speicher liegt
@@ -164,8 +162,34 @@ def _real_times(csr, path):
 def _fire_km(fire, coords):
     # Kleinster Abstand der Route zum aktuellen Brandgebiet in km (grob, mit Breitenkorrektur)
     cos = math.cos(math.radians(coords[0][1]))
-    scale = lambda g: shapely.transform(g, lambda c: c * np.array([cos, 1.0]))
+
+    def scale(g):
+        return shapely.transform(g, lambda c: c * np.array([cos, 1.0]))
     return round(111.2 * scale(fire).distance(scale(shapely.LineString(coords))), 1)
+
+
+def _fire_penalty(zones, inside, xs, ys):
+    # Sekunden, bis das Feuer die Kreuzung erreicht, und ein Aufschlag auf die Fahrzeit:
+    # je früher das Feuer kommt und je näher am Brand, desto "teurer", so führt die Route vom Feuer weg
+    hmin = min(zones)
+    t_hit = np.full(len(xs), np.inf)
+    mult = np.ones(len(xs))
+    for h in sorted(zones, reverse=True):
+        t_hit[inside[h]] = h * 3600
+        mult[inside[h]] = 1 + 9 / h if h > 0 else 10.0
+    near = np.where(shapely.contains_xy(zones[hmin].buffer(NEAR_FIRE_KM / 111.2), xs, ys) & ~inside[hmin])[0]
+    if len(near):
+        km = 111.2 * shapely.distance(zones[hmin], shapely.points(xs[near], ys[near]))
+        mult[near] = np.maximum(mult[near], 1 + (NEAR_FIRE_PEAK - 1) * np.clip(1 - km / NEAR_FIRE_KM, 0, 1))
+    return t_hit, mult
+
+
+def _path(pred, target, n):
+    # Weg vom gedachten Startpunkt n bis zum Ziel, ohne den Startpunkt selbst
+    path = [int(target)]
+    while path[-1] != n:
+        path.append(int(pred[path[-1]]))
+    return path[::-1][1:]
 
 
 def _route(prep, start, zones, cutoff=None):
@@ -185,17 +209,7 @@ def _route(prep, start, zones, cutoff=None):
     if closed is not None:
         gone |= shapely.contains_xy(closed, xs, ys)
     gone[starts] = False
-    # Sekunden, bis das Feuer die Kreuzung erreicht, und ein Aufschlag auf die Fahrzeit:
-    # je früher das Feuer kommt und je näher am Brand, desto "teurer", so führt die Route vom Feuer weg
-    t_hit = np.full(n, np.inf)
-    mult = np.ones(n)
-    for h in sorted(zones, reverse=True):
-        t_hit[inside[h]] = h * 3600
-        mult[inside[h]] = 1 + 9 / h if h > 0 else 10.0
-    near = np.where(shapely.contains_xy(zones[hmin].buffer(NEAR_FIRE_KM / 111.2), xs, ys) & ~inside[hmin])[0]
-    if len(near):
-        km = 111.2 * shapely.distance(zones[hmin], shapely.points(xs[near], ys[near]))
-        mult[near] = np.maximum(mult[near], 1 + (NEAR_FIRE_PEAK - 1) * np.clip(1 - km / NEAR_FIRE_KM, 0, 1))
+    t_hit, mult = _fire_penalty(zones, inside, xs, ys)
     data = csr.data * ((mult[prep['row']] + mult[csr.indices]) / 2)
     data[gone[prep['row']] | gone[csr.indices]] = np.inf
     # Ein gedachter Startpunkt (Knoten n) führt zu den Startkreuzungen, je weiter weg, desto teurer
@@ -207,10 +221,7 @@ def _route(prep, start, zones, cutoff=None):
                           limit=cutoff * float(mult.max()))
     cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist[:n]))[0]
     for target in cand[np.argsort(dist[cand], kind='stable')][:500]:
-        path = [int(target)]
-        while path[-1] != n:
-            path.append(int(pred[path[-1]]))
-        nodes = path[::-1][1:]
+        nodes = _path(pred, target, n)
         real = access[starts == nodes[0]][0] + _real_times(csr, nodes)
         margin = t_hit[nodes] - real
         if real[-1] <= cutoff and np.all(margin >= 0):

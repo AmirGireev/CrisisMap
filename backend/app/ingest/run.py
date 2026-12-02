@@ -24,6 +24,7 @@ def run():
             print('Fehler bei', name, '-', type(e).__name__, e)
     counts['abgelaufen_entfernt'] = db.purge_expired()
     print('Gespeichert:', counts)
+    db.save_result('ingest', counts)
     try:
         counts['warnungen'] = precompute.run()['state']
     except Exception as e:

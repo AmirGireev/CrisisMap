@@ -1,7 +1,7 @@
 // Lädt die Liberty-Karte von OpenFreeMap und färbt sie kontrastreich ("Vivid") um, die Formen bleiben gleich.
 import type { StyleSpecification } from 'maplibre-gl';
 
-export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
 type Layer = { id: string; type: string; 'source-layer'?: string; layout?: Record<string, unknown>;
   paint?: Record<string, unknown> };
@@ -9,7 +9,7 @@ type Road = 'motorway' | 'trunk' | 'sec' | 'minor' | 'link';
 
 const T = {
   bg: '#fdfdfb', water: '#2f9bff', waterway: '#2f9bff', wood: '#5fcf6a', grass: '#9ce08a', park: '#7fd882',
-  parkLine: '#5fc06a', sand: '#fbe9a8', res: '#f1efe9', soft: '#f1efe9', building: '#e4e1d8', boundary: '#8a8a8a',
+  parkLine: '#5fc06a', sand: '#fbe9a8', res: '#e0dbd1', soft: '#f1efe9', building: '#d2ccc0', boundary: '#8a8a8a',
   label: '#1a1a1a', halo: '#ffffff', rail: '#b0b0b0',
   fill: { motorway: '#ff7a45', trunk: '#ffa94d', sec: '#ffd966', minor: '#ffffff', link: '#ffd966' },
   casing: { motorway: '#b5502b', trunk: '#b77a2a', sec: '#b59a3a', minor: '#a8a8a8', link: '#b77a2a' },

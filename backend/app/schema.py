@@ -55,6 +55,8 @@ class Zone(Strict):
     hours: int = Field(ge=0, le=48)
     band: Literal['core', 'possible']
     geometry: dict
+    wind_kmh: float | None = Field(default=None, ge=0, le=400)
+    wind_from: float | None = Field(default=None, ge=0, le=360)
     estimate: Literal[True] = True
 
 

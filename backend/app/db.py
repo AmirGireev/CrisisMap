@@ -67,9 +67,10 @@ def sync_source(source, keep_ids):
     # Entfernt Ereignisse einer Quelle, die dort nicht mehr aktiv geführt werden
     init()
     keep = list(keep_ids)
+    q = 'DELETE FROM events WHERE source=?'
+    if keep:
+        q += ' AND id NOT IN (%s)' % ','.join('?' * len(keep))
     with closing(conn()) as c, c:
-        q = 'DELETE FROM events WHERE source=?' + (
-            ' AND id NOT IN (%s)' % ','.join('?' * len(keep)) if keep else '')
         return c.execute(q, (source, *keep)).rowcount
 
 
@@ -93,7 +94,10 @@ def load_result(key):
 def list_events(type=None):
     # Nur gültige Ereignisse, abgelaufene werden nie ausgeliefert
     init()
-    q = 'SELECT * FROM events WHERE valid_until > ?' + (' AND type=?' if type else '') + ' ORDER BY ts'
-    args = (iso(now()), type) if type else (iso(now()),)
+    q = 'SELECT * FROM events WHERE valid_until > ?'
+    args = [iso(now())]
+    if type:
+        q += ' AND type=?'
+        args.append(type)
     with closing(conn()) as c:
-        return [dict(r) for r in c.execute(q, args)]
+        return [dict(r) for r in c.execute(q + ' ORDER BY ts', args)]

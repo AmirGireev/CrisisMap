@@ -96,23 +96,6 @@ def add_way(ids, pts, tags, edges_for):
             e.add(ids[k + 1], b, ids[k], a, sec)
 
 
-def build_arrays(elements):
-    # Aus einfachen Weg-Beschreibungen (nodes, geometry, tags) Kanten bauen, kaputte werden übersprungen
-    edges = Edges()
-    for el in elements:
-        try:
-            if el.get('type') != 'way':
-                continue
-            ids, geo = el['nodes'], el['geometry']
-            if len(ids) != len(geo) or len(ids) < 2:
-                continue
-            pts = [(float(g['lon']), float(g['lat'])) for g in geo]
-            add_way([int(i) for i in ids], pts, el.get('tags', {}), lambda p: edges)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-    return edges.arrays()
-
-
 def save_tile(t, arrays):
     os.makedirs(graph.ROADS_DIR, exist_ok=True)
     path = graph.tile_path(t)

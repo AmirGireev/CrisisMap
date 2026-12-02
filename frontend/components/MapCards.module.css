@@ -1,0 +1,81 @@
+/* Aussehen der kleinen Karten unten links. */
+.stack {
+  position: absolute;
+  z-index: 5;
+  left: 12px;
+  bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.card {
+  padding: 10px 14px 12px;
+  border-radius: 14px;
+  background: rgba(22, 24, 29, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  color: #dfe3e8;
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  color: #fff;
+  font-size: 14px;
+}
+
+.link {
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #74c0fc;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.big {
+  margin: 2px 0 4px;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.big span {
+  color: #aab2bd;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.warn {
+  color: #ffa94d;
+}
+
+.note {
+  margin-top: 4px;
+  color: #98a2ad;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .stack {
+    left: 8px;
+    bottom: 72px;
+  }
+}

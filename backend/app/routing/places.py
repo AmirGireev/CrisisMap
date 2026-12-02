@@ -1,9 +1,11 @@
 # Liest die Ortsliste und prüft, ob der Ausweg jedes Ortes vor dem Feuer noch offen ist.
 import functools
 import json
+import math
 import os
 from datetime import timedelta
 
+import numpy as np
 from shapely.geometry import Point
 
 from app import db
@@ -28,6 +30,25 @@ def _read(mtime):
         except (KeyError, TypeError, ValueError):
             continue
     return out
+
+
+@functools.lru_cache(maxsize=1)
+def _coords(mtime):
+    places = _read(mtime)
+    return np.array([[p['lon'], p['lat']] for p in places]), [p['name'] for p in places]
+
+
+def nearest_place(lat, lon):
+    # Der nächste Ort mit Abstand in km, damit ein Ereignis einen Namen bekommt
+    try:
+        xy, names = _coords(os.path.getmtime(PLACES_FILE))
+    except (OSError, ValueError):
+        return None
+    if not names:
+        return None
+    km = 111.2 * np.hypot((xy[:, 0] - lon) * math.cos(math.radians(lat)), xy[:, 1] - lat)
+    i = int(np.argmin(km))
+    return {'name': names[i], 'km': round(float(km[i]), 1)}
 
 
 def get_places():
@@ -60,56 +81,67 @@ def level(status_now, latest):
     return 'green'
 
 
-def check_places(zones, now=None):
-    # Bewertet für jede Abfahrtszeit h, als wäre "jetzt" = h
-    if not zones:
-        return {'state': 'no_fire', 'places': []}
-    danger = zones[max(zones)]
-    first = zones[min(zones)]
-    parts = sorted(graph.parts_of(danger), key=lambda p: -p.area)
+def _key(p):
+    return p['lon'], p['lat'], p['name']
+
+
+def _sections(danger):
     # Jeder Brandbereich hat seinen eigenen Ausschnitt, insgesamt höchstens MAX_TILES
     sections, total = [], 0
-    for part in parts:
-        ts = graph.tiles_for(part.bounds)
-        if total + len(ts) > MAX_TILES and sections:
+    for part in sorted(graph.parts_of(danger), key=lambda p: -p.area):
+        tiles = graph.tiles_for(part.bounds)
+        if total + len(tiles) > MAX_TILES and sections:
             break
-        sections.append((part, ts))
-        total += len(ts)
-    if any(graph.missing_tiles(ts) for _, ts in sections) or not get_places():
-        return {'state': 'unavailable', 'places': []}
+        sections.append((part, tiles))
+        total += len(tiles)
+    return sections
+
+
+def _nearest(sections, first, all_places):
+    # Nur Orte bis ca. 10 km um die Zone, die nächsten zuerst, jeder Ort nur einmal
     cand = []
-    for i, (part, ts) in enumerate(sections):
-        # Nur Orte bis ca. 10 km um die Zone
+    for i, (part, _) in enumerate(sections):
         near = part.buffer(0.1)
-        for p in get_places():
+        for p in all_places:
             pt = Point(p['lon'], p['lat'])
             if near.contains(pt):
                 cand.append((first.distance(pt), p, i))
     cand.sort(key=lambda c: c[0])
     chosen, seen = [], set()
-    for dist, p, i in cand:
+    for _, p, i in cand:
         if len(chosen) >= MAX_PLACES:
             break
-        key = (p['lon'], p['lat'], p['name'])
-        if key not in seen:
-            seen.add(key)
-            chosen.append((dist, p, i))
+        if _key(p) not in seen:
+            seen.add(_key(p))
+            chosen.append((p, i))
+    return chosen
+
+
+def _rate(p, zones, tiles, now):
+    # Bewertet für jede Abfahrtszeit h, als wäre "jetzt" = h
+    by_h = {}
+    for h in DEPARTURES:
+        if h not in zones:
+            continue
+        rel = {k - h: v for k, v in zones.items() if k >= h}
+        by_h[h] = status(graph.escape_route((p['lon'], p['lat']), rel, tiles, PLACE_CUTOFF))
+    ok_hours = [h for h, st in by_h.items() if st == 'ok']
+    latest = max(ok_hours) if ok_hours else None
+    now_status = by_h[min(by_h)]
+    leave_by = db.iso(now + timedelta(hours=latest)) if latest is not None else None
+    return {**p, 'status_now': now_status, 'by_hour': by_h, 'latest_departure_h': latest,
+            'level': level(now_status, latest), 'leave_by': leave_by}
+
+
+def check_places(zones, now=None):
+    if not zones:
+        return {'state': 'no_fire', 'places': []}
+    sections = _sections(zones[max(zones)])
+    if any(graph.missing_tiles(tiles) for _, tiles in sections) or not get_places():
+        return {'state': 'unavailable', 'places': []}
+    chosen = _nearest(sections, zones[min(zones)], get_places())
     now = now or db.now()
     results = {}
-    for dist, p, i in sorted(chosen, key=lambda c: c[2]):  # pro Ausschnitt, damit der Speicher greift
-        ts = sections[i][1]
-        by_h = {}
-        for h in DEPARTURES:
-            if h not in zones:
-                continue
-            rel = {k - h: v for k, v in zones.items() if k >= h}
-            by_h[h] = status(graph.escape_route((p['lon'], p['lat']), rel, ts, PLACE_CUTOFF))
-        ok_hours = [h for h, st in by_h.items() if st == 'ok']
-        latest = max(ok_hours) if ok_hours else None
-        now_status = by_h[min(by_h)]
-        results[(p['lon'], p['lat'], p['name'])] = {
-            **p, 'status_now': now_status, 'by_hour': by_h, 'latest_departure_h': latest,
-            'level': level(now_status, latest),
-            'leave_by': db.iso(now + timedelta(hours=latest)) if latest is not None else None}
-    out = [results[(p['lon'], p['lat'], p['name'])] for _, p, _ in chosen]
-    return {'state': 'ok', 'places': out}
+    for p, i in sorted(chosen, key=lambda c: c[1]):  # pro Ausschnitt, damit der Speicher greift
+        results[_key(p)] = _rate(p, zones, sections[i][1], now)
+    return {'state': 'ok', 'places': [results[_key(p)] for p, _ in chosen]}

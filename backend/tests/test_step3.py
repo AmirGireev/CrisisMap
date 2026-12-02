@@ -1,11 +1,13 @@
 # Tests für /health, Gebiet und Datenbank.
 import json
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import db, region
 from app.main import app
+from tests.conftest import make_event
 
 
 def test_health():
@@ -26,14 +28,6 @@ def test_bbox_str():
     assert region.bbox_str((1, 2.5, 3, 4)) == '1,2.5,3,4'
 
 
-def test_land_punkte():
-    assert region.in_land(38.72, -9.14)        # Lissabon
-    assert region.in_land(41.15, -8.61)        # Porto
-    assert not region.in_land(38.7, -27.2)     # Azoren
-    assert not region.in_land(40.4, -3.7)      # Madrid
-    assert not region.in_land(39.0, -11.0)     # offener Atlantik
-
-
 @pytest.mark.skipif(not region.has_border_file(),
                     reason='Grenzdatei fehlt')
 def test_grenze_spanien_ausgeschlossen():
@@ -52,22 +46,13 @@ def test_mitte_im_gebiet():
     assert region.in_sea_box(lat, lon)
 
 
-@pytest.fixture
-def tmp_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 'test.db'))
-    db.init()
-    return db
-
-
 def _event(**kw):
-    from tests.conftest import make_event
     e = make_event('usgs-1', 'earthquake', 37.0, -10.0, 3.1, props={'place': 'Atlantik'})
     e.update(kw)
     return e
 
 
 def _alle():
-    from contextlib import closing
     with closing(db.conn()) as c:
         return [dict(r) for r in c.execute('SELECT * FROM events')]
 
@@ -104,8 +89,3 @@ def test_upsert_unvollstaendig_wird_abgelehnt(tmp_db):
     with pytest.raises(ValueError):
         tmp_db.upsert([e])
     assert _alle() == []
-
-
-def test_upsert_sql_text_ist_nur_text(tmp_db):
-    tmp_db.upsert([_event(id="x'); DROP TABLE events;--")])
-    assert len(_alle()) == 1

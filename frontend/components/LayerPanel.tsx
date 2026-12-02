@@ -4,9 +4,11 @@ import type { ReactNode } from 'react';
 import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
-  EVENT_TYPES, HOURS, HOUR_LABELS, uniqueAlerts, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
-  type ProtectedInfo, type Toggles,
+  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, ROUTE_COLOR, clockTime, timeAgo,
+  uniqueAlerts, windText, type EventGroup, type ProtectedInfo, type Toggles, type WindInfo,
 } from './mapConfig';
+
+const MAX_LISTED = 6;
 
 type Props = {
   on: Toggles;
@@ -15,10 +17,15 @@ type Props = {
   hourIdx: number;
   setHourIdx: (i: number) => void;
   forecastNote: string;
+  wind: WindInfo | null;
+  playing: boolean;
+  setPlaying: (p: boolean) => void;
+  groups: EventGroup[];
+  onPickEvent: (g: EventGroup) => void;
   protectedInfo: ProtectedInfo | null;
-  escapeNote: string;
   warnNote: string;
-  status: string;
+  lastCheck: string | null;
+  now: number;
   open: boolean;
   setOpen: (o: boolean) => void;
 };
@@ -38,9 +45,34 @@ function Row({ label, checked, onChange, icon, color, badge, alert }: {
   );
 }
 
+function EventList({ groups, on, now, onPick }: {
+  groups: EventGroup[]; on: Toggles; now: number; onPick: (g: EventGroup) => void;
+}) {
+  const typeOf = (id: string) => EVENT_TYPES.find((t) => t.id === id);
+  const shown = groups.filter((g) => on[typeOf(g.type)?.key ?? 'fire']);
+  if (shown.length === 0) return null;
+  return (
+    <div className={styles.events}>
+      {shown.slice(0, MAX_LISTED).map((g) => (
+        <button key={g.key} className={styles.event} onClick={() => onPick(g)}>
+          <span className={styles.eventDot} style={{ background: typeOf(g.type)?.color }} />
+          <span className={styles.eventText}>
+            <span className={styles.eventTitle}>{g.title}</span>
+            <span className={styles.eventMeta}>
+              {g.count > 1 ? `${g.count} hotspots · ` : ''}{timeAgo(g.newest, now)} · strength {g.severity.toFixed(1)}
+            </span>
+          </span>
+        </button>
+      ))}
+      {shown.length > MAX_LISTED && <div className={styles.note}>and {shown.length - MAX_LISTED} more</div>}
+    </div>
+  );
+}
+
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
   const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);
+  const nowMs = p.now;
 
   if (!p.open) {
     return (
@@ -69,10 +101,11 @@ export default function LayerPanel(p: Props) {
           <div className={styles.sectionTitle}>Live events</div>
           {EVENT_TYPES.map((t) => (
             <Row key={t.id} label={t.label} color={t.color} checked={on[t.key]}
-              icon={<Icon name={t.id === 'fire' ? 'fire' : t.id === 'earthquake' ? 'quake' : 'storm'} />}
+              icon={<Icon name={t.key} />}
               onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0} />
           ))}
           <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
+          <EventList groups={p.groups} on={on} now={p.now} onPick={p.onPickEvent} />
         </div>
 
         <div className={styles.section}>
@@ -80,10 +113,32 @@ export default function LayerPanel(p: Props) {
           <Row label="Forecast" icon={<Icon name="clock" />} checked={on.forecast} onChange={(v) => set('forecast', v)} />
           {on.forecast && (
             <div className={styles.sub}>
-              <input className={styles.slider} type="range" min={0} max={HOURS.length - 1} step={1}
-                value={p.hourIdx} onChange={(e) => p.setHourIdx(Number(e.target.value))}
-                aria-label="Forecast time" />
-              <div className={styles.scale}>{HOUR_LABELS.map((l) => <span key={l}>{l}</span>)}</div>
+              <div className={styles.timeline}>
+                <button className={styles.play} onClick={() => p.setPlaying(!p.playing)}
+                  aria-label={p.playing ? 'Pause forecast animation' : 'Play forecast animation'}>
+                  <Icon name={p.playing ? 'pause' : 'play'} size={14} />
+                </button>
+                <input className={styles.slider} type="range" min={0} max={HOURS.length - 1} step={1}
+                  value={p.hourIdx} onChange={(e) => { p.setPlaying(false); p.setHourIdx(Number(e.target.value)); }}
+                  aria-label="Forecast time" />
+              </div>
+              <div className={`${styles.scale} ${styles.scaleTimes}`}>
+                {HOUR_LABELS.map((l, i) => (
+                  <span key={l} className={i === p.hourIdx ? styles.scaleOn : undefined}>
+                    {l}<small>{clockTime(nowMs + HOURS[i] * 3_600_000)}</small>
+                  </span>
+                ))}
+              </div>
+              {p.wind && (
+                <div className={styles.wind}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
+                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                    style={{ transform: `rotate(${p.wind.from + 180}deg)` }}>
+                    <path d="M12 20V4M5 11l7-7 7 7" />
+                  </svg>
+                  Wind {windText(p.wind.kmh, p.wind.from)}
+                </div>
+              )}
               <div className={styles.chips}>
                 <span className={styles.chip}>
                   <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(224,49,49,0.55)' }} />
@@ -102,12 +157,10 @@ export default function LayerPanel(p: Props) {
           {on.escape && (
             <div className={styles.sub}>
               <span className={styles.chip}>
-                <span className={styles.swatch} style={{ background: '#2b8a3e', width: 18, height: 4, borderRadius: 2 }} />
+                <span className={styles.swatch} style={{ background: ROUTE_COLOR, width: 18, height: 4, borderRadius: 2 }} />
                 Route that stays ahead of the fire
               </span>
-              <div className={styles.note}>
-                {p.escapeNote || 'Click anywhere in Portugal to find a way out of the fire zones.'}
-              </div>
+              <div className={styles.note}>Click anywhere in Portugal to find a way out of the fire zones.</div>
             </div>
           )}
 
@@ -136,7 +189,7 @@ export default function LayerPanel(p: Props) {
       </div>
 
       <div className={styles.footer}>
-        <div>{p.status}</div>
+        <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
         <div>
           Estimates only. Not an official warning: follow the fire service and civil protection.
         </div>

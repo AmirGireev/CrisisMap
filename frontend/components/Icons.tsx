@@ -7,13 +7,14 @@ const PATHS: Record<string, string> = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   route: 'M5 19c0-6 4-4 7-7s2-6 7-6m-3-3 3 3-3 3',
   house: 'M4 11l8-7 8 7M6 10v10h12V10',
+  play: 'M8 5v14l11-7z',
+  pause: 'M9 5v14M15 5v14',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
 };
 
-export default function Icon({ name, color, size = 17 }: { name: keyof typeof PATHS; color?: string;
-  size?: number }) {
+export default function Icon({ name, size = 17 }: { name: keyof typeof PATHS; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color ?? 'currentColor'}
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth={name === 'group' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round"
       aria-hidden="true" style={{ flex: 'none' }}>
       <path d={PATHS[name]} />

@@ -11,21 +11,9 @@ from pydantic import ValidationError
 from app import db
 from app.ingest import common, firms, gdacs, run as run_mod, usgs
 from app.main import app
-from tests.conftest import make_event
+from tests.conftest import Resp, make_event
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
-
-
-class Resp:
-    def __init__(self, data=None, text='', status=200):
-        self._data, self.text, self.status = data, text, status
-
-    def json(self):
-        return self._data
-
-    def raise_for_status(self):
-        if self.status >= 400:
-            raise httpx.HTTPStatusError('x', request=None, response=None)
 
 
 def patch_get(monkeypatch, module, resp):
@@ -46,7 +34,6 @@ def uhr(monkeypatch):
     return t
 
 
-# Hilfen
 def test_texte_werden_gesaeubert_und_gekuerzt():
     assert common.clean('a\x00b\nc') == 'a b c'
     assert len(common.clean('x' * 500)) == 120
@@ -61,7 +48,6 @@ def test_build_gibt_none_bei_ungueltigen_daten():
     assert common.build(**{**ok, 'valid_until': NOW - timedelta(hours=1)}) is None
 
 
-# USGS
 def quake(id, lon, lat, mag=3.0, ms=1780000000000):
     return {'id': id, 'geometry': {'coordinates': [lon, lat, 10]},
             'properties': {'mag': mag, 'time': ms, 'place': 'Test'}}
@@ -86,7 +72,6 @@ def test_usgs_fehlerstatus(monkeypatch):
         usgs.fetch()
 
 
-# FIRMS
 CSV = ('latitude,longitude,acq_date,acq_time,frp,confidence\n'
        '38.7,-9.1,2026-12-01,1230,12.5,n\n'
        '40.2,-6.3,2026-12-01,1230,9.0,n\n'
@@ -133,7 +118,6 @@ def test_firms_ohne_key(monkeypatch):
         firms.fetch()
 
 
-# GDACS
 def storm(eid=1, lon=-30.0, lat=35.0, current='true', wind=150, name='Test Storm', typ='TC',
           modified='2026-12-01T06:00:00'):
     return {'geometry': {'type': 'Point', 'coordinates': [lon, lat]},
@@ -171,7 +155,6 @@ def test_gdacs_fehlerstatus(monkeypatch):
         gdacs.fetch(now=NOW)
 
 
-# Datenbank und Haltbarkeit
 def test_nur_gueltige_ereignisse_werden_gespeichert(tmp_db):
     with pytest.raises(ValidationError):
         tmp_db.upsert([make_event(type='flood')])
@@ -245,7 +228,6 @@ def test_sql_text_ist_nur_text(tmp_db):
     assert len(tmp_db.list_events()) == 1
 
 
-# Sammel-Lauf
 def test_run_ein_fehler_stoppt_nicht(tmp_db, monkeypatch, capsys):
     ev_q = common.build(id='q1', type='earthquake', lat=37.0, lon=-10.0, severity=3, ts=NOW,
                         valid_until=NOW + timedelta(days=7), source='USGS')
@@ -270,7 +252,6 @@ def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
     assert tmp_db.list_events() == []
 
 
-# /events
 def test_events_endpunkt(tmp_db, uhr):
     tmp_db.upsert([make_event('f1', 'fire', 39.8, -8.0, 7, ts=NOW, valid_until=NOW + timedelta(hours=48),
                               source='NASA FIRMS', props={'confidence': 'h'}),
@@ -281,7 +262,7 @@ def test_events_endpunkt(tmp_db, uhr):
     assert alle['type'] == 'FeatureCollection' and len(alle['features']) == 2
     f = next(x for x in alle['features'] if x['properties']['id'] == 'f1')
     assert f['geometry'] == {'type': 'Point', 'coordinates': [-8.0, 39.8]}
-    assert set(f['properties']) == {'id', 'type', 'severity', 'ts', 'valid_until', 'source', 'props'}
+    assert set(f['properties']) == {'id', 'type', 'severity', 'ts', 'valid_until', 'source', 'props', 'near'}
     assert f['properties']['valid_until'] == '2026-12-03T12:00:00Z'
     assert f['properties']['props'] == {'confidence': 'h'}
     nur = c.get('/events', params={'type': 'fire'}).json()

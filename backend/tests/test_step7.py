@@ -1,6 +1,7 @@
 # Tests für Straßendateien, Fluchtrouten, Sperren, Orts-Warnungen und Vorberechnung (ohne Internet).
 import json
 import time
+from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -48,7 +49,6 @@ def nur_beispieldaten(monkeypatch, tmp_path_factory):
     graph._prepare.cache_clear()
 
 
-# Route
 def test_route_fuehrt_vom_feuer_weg():
     prep, _ = make_prep()
     r = graph._route(prep, (-8.0, LAT), zones_east())
@@ -162,7 +162,6 @@ def test_start_weit_von_jeder_kreuzung_nimmt_nur_die_naechste():
     assert starts.tolist() == [0] and meters[0] == pytest.approx(0, abs=1)
 
 
-# Gesperrte Bereiche
 def test_gesperrte_strasse_wird_umgangen(monkeypatch):
     prep, _ = make_prep()
     monkeypatch.setattr(graph, 'closures', lambda: box(-8.07, 39.78, -8.03, 39.82))
@@ -191,7 +190,6 @@ def test_ohne_sperrdatei_keine_sperren():
     assert graph.closures() is None
 
 
-# Kacheln
 def test_kacheln_um_eine_zone():
     t = graph.tiles_for((-8.2, 39.68, -7.99, 39.9))
     assert (-32, 159) in t and all(x in graph.land_tiles() for x in t)
@@ -203,11 +201,16 @@ def test_kacheln_nur_festland():
     assert all(-39 <= ix <= -25 for ix, _ in graph.tiles_for((-12.0, 36.0, -5.0, 43.0)))
 
 
-# Straßen vorbereiten (Overpass-Antwort -> kompakte Datei)
-def way(i, nodes, **tags):
-    return {'type': 'way', 'id': i, 'nodes': [n for n, _, _ in nodes],
-            'geometry': [{'lat': la, 'lon': lo} for _, lo, la in nodes],
-            'tags': {'highway': 'tertiary', **tags}}
+def way(nodes, **tags):
+    # nodes = [(OSM-ID, lon, lat), ...]
+    return [n for n, _, _ in nodes], [(lo, la) for _, lo, la in nodes], {'highway': 'tertiary', **tags}
+
+
+def kachel(ways):
+    edges = prepare_roads.Edges()
+    for ids, pts, tags in ways:
+        prepare_roads.add_way(ids, pts, tags, lambda p: edges)
+    return edges.arrays()
 
 
 def test_tempo_aus_tags():
@@ -226,12 +229,9 @@ def test_einbahn_und_richtung():
 
 
 def test_kanten_mit_fahrzeit():
-    a = prepare_roads.build_arrays([
-        way(1, [(10, -8.0, 39.8), (11, -7.99, 39.8)], maxspeed='50'),
-        way(2, [(11, -7.99, 39.8), (12, -7.98, 39.8)], oneway='yes'),
-        {'type': 'node', 'id': 5},
-        {'type': 'way', 'id': 9, 'nodes': [1, 2], 'geometry': [], 'tags': {}},
-        {'type': 'way', 'id': 8}])
+    a = kachel([
+        way([(10, -8.0, 39.8), (11, -7.99, 39.8)], maxspeed='50'),
+        way([(11, -7.99, 39.8), (12, -7.98, 39.8)], oneway='yes')])
     assert a['nid'].tolist() == [10, 11, 12]
     assert len(a['u']) == 3  # zwei Richtungen + eine Einbahn
     meter = prepare_roads.meters((-8.0, 39.8), (-7.99, 39.8))
@@ -248,10 +248,10 @@ def roads(tmp_path, monkeypatch):
 
 def test_dateien_werden_gelesen_und_verbunden(roads):
     # Eine Straße über zwei Kacheln, der Knoten 12 liegt in beiden
-    prepare_roads.save_tile((-32, 159), prepare_roads.build_arrays([
-        way(1, [(10, -8.02, 39.8), (11, -8.01, 39.8), (12, -8.0, 39.8)])]))
-    prepare_roads.save_tile((-32, 160), prepare_roads.build_arrays([
-        way(2, [(12, -8.0, 39.8), (13, -7.99, 39.8), (14, -7.98, 39.8)])]))
+    prepare_roads.save_tile((-32, 159), kachel([
+        way([(10, -8.02, 39.8), (11, -8.01, 39.8), (12, -8.0, 39.8)])]))
+    prepare_roads.save_tile((-32, 160), kachel([
+        way([(12, -8.0, 39.8), (13, -7.99, 39.8), (14, -7.98, 39.8)])]))
     prep = graph._prepare(((-32, 159), (-32, 160)))
     assert prep['n'] == 5 and prep['csr'].nnz == 8
     zones = {0: box(-7.995, 39.79, -7.985, 39.81), 12: box(-7.995, 39.79, -7.97, 39.81)}
@@ -261,7 +261,7 @@ def test_dateien_werden_gelesen_und_verbunden(roads):
 
 def test_doppelte_kanten_aus_ueberlappung_zaehlen_einmal(roads):
     # Dieselbe Straße steht in zwei Kacheln, die Fahrzeit darf nicht doppelt zählen
-    arr = prepare_roads.build_arrays([way(1, [(10, -8.02, 39.8), (11, -8.0, 39.8)])])
+    arr = kachel([way([(10, -8.02, 39.8), (11, -8.0, 39.8)])])
     prepare_roads.save_tile((-32, 159), arr)
     prepare_roads.save_tile((-32, 160), arr)
     prep = graph._prepare(((-32, 159), (-32, 160)))
@@ -324,7 +324,7 @@ def test_kaputte_strassendatei_gibt_meldung_statt_fehler(roads):
 
 def test_leere_kacheln_geben_keine_strasse(roads):
     for t in graph.tiles_for(zones_east()[12].bounds):
-        prepare_roads.save_tile(t, prepare_roads.build_arrays([]))
+        prepare_roads.save_tile(t, kachel([]))
     assert graph.escape_route((LON, LAT), zones_east())['state'] == 'no_roads'
 
 
@@ -342,14 +342,11 @@ def gitter_kacheln(step=0.005):
         ix = np.where((xs >= w) & (xs <= e))[0]
         iy = np.where((ys >= s) & (ys <= n))[0]
         if len(ix) < 2 or len(iy) < 2:
-            prepare_roads.save_tile(t, prepare_roads.build_arrays([]))
+            prepare_roads.save_tile(t, kachel([]))
             continue
-        elems = []
-        for j in iy:
-            elems.append(way(j, [(int(j * nx_ + i), float(xs[i]), float(ys[j])) for i in ix]))
-        for i in ix:
-            elems.append(way(10 ** 6 + i, [(int(j * nx_ + i), float(xs[i]), float(ys[j])) for j in iy]))
-        prepare_roads.save_tile(t, prepare_roads.build_arrays(elems))
+        ways = [way([(int(j * nx_ + i), float(xs[i]), float(ys[j])) for i in ix]) for j in iy]
+        ways += [way([(int(j * nx_ + i), float(xs[i]), float(ys[j])) for j in iy]) for i in ix]
+        prepare_roads.save_tile(t, kachel(ways))
     return nx_ * ny_
 
 
@@ -370,7 +367,6 @@ def test_route_in_unter_zwei_sekunden(roads):
     assert kalt < 2 and warm < 1
 
 
-# Orte
 def test_orte_lesen_und_pruefen(tmp_path, monkeypatch):
     f = tmp_path / 'p.json'
     monkeypatch.setattr(places, 'PLACES_FILE', str(f))
@@ -425,7 +421,7 @@ def test_orte_bewertung(monkeypatch):
     assert by['Nah']['level'] == 'red' and by['Nah']['leave_by'] is None
     assert by['Mitte']['by_hour'] == {0: 'ok', 3: 'ok', 6: 'tight'}
     assert by['Mitte']['latest_departure_h'] == 3 and by['Mitte']['level'] == 'orange'
-    assert by['Mitte']['leave_by'] == db.iso(jetzt.replace(microsecond=0) + __import__('datetime').timedelta(hours=3))
+    assert by['Mitte']['leave_by'] == db.iso(jetzt.replace(microsecond=0) + timedelta(hours=3))
     assert [p['name'] for p in out['places']][0] == 'Nah'
 
 
@@ -461,14 +457,6 @@ def test_orte_pruefen_jeden_brandbereich(monkeypatch):
     assert sorted(p['name'] for p in out['places']) == ['Mogadouro', 'Serta']
 
 
-# Vorberechnung
-@pytest.fixture
-def tmp_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 't.db'))
-    db.init()
-    return db
-
-
 def test_ergebnisse_speichern_und_lesen(tmp_db):
     assert tmp_db.load_result('x') is None
     tmp_db.save_result('x', {'a': 1})
@@ -502,7 +490,6 @@ def test_vorberechnung_ohne_wind_meldet_ausfall(tmp_db, monkeypatch):
 def test_veraltete_zonen_werden_nicht_benutzt(tmp_db, monkeypatch):
     precompute.run()
     assert precompute.current_zones() == {}
-    from datetime import timedelta
     spaeter = db.now() + timedelta(minutes=precompute.MAX_AGE_MIN + 1)
     monkeypatch.setattr(db, 'now', lambda: spaeter)
     assert precompute.current_zones() is None
@@ -518,7 +505,6 @@ def test_warnungen_ohne_ergebnis_rechnen_im_hintergrund(tmp_db, monkeypatch):
     assert gerufen == [1] and not precompute._lock.locked()
 
 
-# Endpunkte
 def test_escape_endpunkt(tmp_db, monkeypatch):
     c = TestClient(app)
     assert c.get('/escape', params={'lat': 40.4, 'lon': -3.7}).json() == {'state': 'outside'}

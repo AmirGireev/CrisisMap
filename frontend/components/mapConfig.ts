@@ -10,6 +10,83 @@ export const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 
 
 export const HOURS = [3, 6, 12];
 export const HOUR_LABELS = ['+3 h', '+6 h', '+12 h'];
+export const STALE_MIN = 30;
+
+const PORTUGAL = 'Europe/Lisbon';
+
+export function clockTime(when: string | number | Date): string {
+  const d = new Date(when);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-GB', { timeZone: PORTUGAL, hour: '2-digit', minute: '2-digit' });
+}
+
+export function fullTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const text = d.toLocaleString('en-GB', {
+    timeZone: PORTUGAL, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `${text} (Portugal time)`;
+}
+
+function span(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
+}
+
+// Minuten ab zwei Stunden als ungefähre Stunden
+export function minutesText(min: number): string {
+  return min < 120 ? `${Math.round(min)} min` : `about ${Math.round(min / 60)} h`;
+}
+
+export function timeAgo(iso: string, now = Date.now()): string {
+  const ms = now - Date.parse(iso);
+  return ms < 60_000 ? 'just now' : `${span(ms)} ago`;
+}
+
+export function expiresIn(iso: string, now = Date.now()): string {
+  const ms = Date.parse(iso) - now;
+  return ms <= 0 ? 'expired' : span(ms);
+}
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+export function windText(kmh: number, from: number): string {
+  return `${Math.round(kmh)} km/h from the ${COMPASS[Math.round(from / 45) % 8]}`;
+}
+
+export type WindInfo = { kmh: number; from: number };
+
+export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;
+  valid_until: string; near: { name: string; km: number } | null; place: string };
+export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
+  newest: string; severity: number };
+
+function eventTitle(e: EventItem): string {
+  if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire hotspot';
+  return e.place || (e.type === 'earthquake' ? 'Earthquake' : 'Storm alert');
+}
+
+// Satellitenpunkte dicht beieinander (ca. 3 km) sind ein Brand, alles andere bleibt einzeln, neueste zuerst
+export function groupEvents(items: EventItem[]): EventGroup[] {
+  const groups: EventGroup[] = [];
+  for (const e of [...items].sort((a, b) => b.severity - a.severity)) {
+    const same = e.type === 'fire'
+      ? groups.find((g) => g.type === 'fire' && Math.abs(g.lon - e.lon) < 0.03 && Math.abs(g.lat - e.lat) < 0.03)
+      : undefined;
+    if (same) {
+      same.count += 1;
+      if (Date.parse(e.ts) > Date.parse(same.newest)) same.newest = e.ts;
+    } else {
+      groups.push({ key: e.id, type: e.type, lon: e.lon, lat: e.lat, title: eventTitle(e), count: 1,
+        newest: e.ts, severity: e.severity });
+    }
+  }
+  return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));
+}
+
+export type RouteInfo = { state: string; minutes?: number; slack_min?: number | null; fire_km?: number | null };
 
 export type ProtectedInfo = { available: boolean; alerts: ProtectedAlert[] };
 
@@ -24,7 +101,8 @@ export function uniqueAlerts(alerts: ProtectedAlert[]): ProtectedAlert[] {
 }
 
 export function alertText(a: ProtectedAlert): string {
-  return `Fire may reach ${a.area_name} (${a.area_code}) ${a.hours === 0 ? 'now' : `within ${a.hours} h`} (estimate)`;
+  const when = a.hours === 0 ? 'now' : `within ${a.hours} h`;
+  return `Fire may reach ${a.area_name} (${a.area_code}) ${when} (estimate)`;
 }
 
 export type Place = { name: string; lon: number; lat: number; status_now: string; level: string;
@@ -40,14 +118,18 @@ export const DEFAULT_ON: Toggles = {
   forecast: false, escape: false, warn: false, protectedAreas: false,
 };
 
-export const EVENT_TYPES: { id: string; key: 'fire' | 'quake' | 'storm'; color: string;
-  label: string; short: string }[] = [
+// key ist zugleich der Schalter und der Name des Symbols
+export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm'; color: string;
+  label: string; short: string };
+
+export const EVENT_TYPES: EventLayerType[] = [
   { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfire hotspots (satellite)', short: 'Wildfire hotspot' },
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storm alerts (GDACS)', short: 'Storm alert' },
 ];
 
 export const PROTECTED_COLOR = '#1b7a3a';
+export const ROUTE_COLOR = '#2b8a3e';
 
 export const PLACE_COLOR: Record<string, string> = {
   red: '#c92a2a', orange: '#f76707', green: '#2b8a3e', unknown: '#868e96' };
@@ -60,21 +142,15 @@ export function leaveText(p: Place): string {
   if (p.status_now === 'dead_end') return 'May already be cut off (estimate)';
   if (p.latest_departure_h == null || String(p.latest_departure_h) === 'null') return 'No safe departure time found (estimate)';
   if (Number(p.latest_departure_h) === 0 || !p.leave_by) return 'Leave now (estimate)';
-  const t = new Date(p.leave_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `Leave by ${t} at the latest (estimate)`;
+  return `Leave by ${clockTime(p.leave_by)} at the latest (estimate)`;
 }
 
 export const fc = (features: object[]) => ({ type: 'FeatureCollection', features }) as never;
 
-export function describeEscape(r: { state: string; minutes?: number; slack_min?: number | null;
-  fire_km?: number | null }) {
+// Text für alle Ergebnisse außer einer gefundenen Route
+export function describeEscape(r: RouteInfo) {
   switch (r.state) {
-    case 'ok':
-      return `Safe route found: about ${r.minutes} min by car. ` + (r.slack_min == null
-        ? 'The fire does not reach the route within 12 h.'
-        : `Tightest margin before the fire: ${r.slack_min} min.`)
-        + (r.fire_km == null ? '' : ` Closest approach to the fire: ${r.fire_km} km.`
-          + (r.fire_km < 1 ? ' Warning: this route passes very close to the fire.' : '')) + ' Estimate.';
+    case 'loading': return 'Calculating route...';
     case 'safe': return 'This spot is outside the forecast fire zones.';
     case 'dead_end': return 'No safe route: the fire may cut off every road before you get out (estimate).';
     case 'no_roads': return 'No road found near this point.';

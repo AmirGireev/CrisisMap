@@ -27,8 +27,8 @@ def _load(path):
 
 
 @functools.lru_cache(maxsize=1)
-def _raw_land():
-    if not os.path.exists(GEOJSON_PATH):
+def land_geometry():
+    if not has_border_file():
         # Notlösung: Rechteck
         return box(*BBOX_LAND)
     rough = _load(GEOJSON_PATH).intersection(box(*BBOX_LAND))
@@ -38,14 +38,10 @@ def _raw_land():
     return rough
 
 
-def land_geometry():
-    return _raw_land()
-
-
 @functools.lru_cache(maxsize=1)
 def land():
     # Küstentoleranz ca. 2 km
-    return prep(_raw_land().buffer(0.02))
+    return prep(land_geometry().buffer(0.02))
 
 
 def has_border_file():
@@ -64,7 +60,7 @@ def in_sea_box(lat, lon):
 @functools.lru_cache(maxsize=1)
 def mask_geojson():
     # Ganze Welt mit einem Loch in Form Portugals (ca. 30 m Toleranz)
-    hole = _raw_land().buffer(0.0003).simplify(0.0001)
+    hole = land_geometry().buffer(0.0003).simplify(0.0001)
     return {'type': 'Feature', 'properties': {},
             'geometry': mapping(box(*WORLD).difference(hole))}
 
@@ -72,5 +68,5 @@ def mask_geojson():
 @functools.lru_cache(maxsize=1)
 def area_geojson():
     # Portugal selbst, damit die Karte nur dortige Namen anzeigt
-    area = _raw_land().buffer(0.002).simplify(0.002)
+    area = land_geometry().buffer(0.002).simplify(0.002)
     return {'type': 'Feature', 'properties': {}, 'geometry': mapping(area)}

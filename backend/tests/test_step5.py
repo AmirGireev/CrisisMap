@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from shapely.geometry import Point
 
-from app import db, services
+from app import services
 from app.main import app
 from app.models import clusters, fire_spread as fs, weather
+from tests.conftest import Resp, make_event
 
 LAT, LON = 39.8, -8.0
 
@@ -17,7 +18,6 @@ def pt(lat, lon, sev=5.0):
     return {'lat': lat, 'lon': lon, 'severity': sev}
 
 
-# Plausibilität (Guide 5.6)
 def test_wind_aus_west_zieht_nach_osten():
     c = fs.ellipse(LAT, LON, 20, 270, 6).centroid
     assert c.x > LON + 0.05 and abs(c.y - LAT) < 0.02
@@ -109,7 +109,6 @@ def test_windstille_gibt_kleine_zone():
     assert core.area < 0.02
 
 
-# Brandherde
 def test_hotspots_nah_werden_ein_herd():
     out = clusters.fire_clusters([pt(40.0, -8.0), pt(40.005, -8.0), pt(40.01, -8.0)])
     assert len(out) == 1 and out[0]['frp'] == 15.0
@@ -125,19 +124,6 @@ def test_cluster_leer_und_stabile_id():
     a = clusters.fire_clusters([pt(40.0, -8.0)])[0]['id']
     b = clusters.fire_clusters([pt(40.0, -8.0)])[0]['id']
     assert a == b
-
-
-# Wind holen
-class Resp:
-    def __init__(self, data, status=200):
-        self.data, self.status = data, status
-
-    def json(self):
-        return self.data
-
-    def raise_for_status(self):
-        if self.status >= 400:
-            raise httpx.HTTPStatusError('x', request=None, response=None)
 
 
 @pytest.fixture(autouse=True)
@@ -159,7 +145,7 @@ def test_wind_parst_und_merkt_sich(monkeypatch):
 
 
 def test_wind_fehler(monkeypatch):
-    monkeypatch.setattr(weather.httpx, 'get', lambda *a, **k: Resp({}, 500))
+    monkeypatch.setattr(weather.httpx, 'get', lambda *a, **k: Resp({}, status=500))
     with pytest.raises(httpx.HTTPStatusError):
         weather.wind_forecast(40.0, -8.0)
     monkeypatch.setattr(weather.httpx, 'get', lambda *a, **k: Resp(
@@ -168,7 +154,6 @@ def test_wind_fehler(monkeypatch):
         weather.wind_forecast(41.0, -8.0)
 
 
-# Service und Endpunkt
 def test_build_forecast(monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: winds())
     out = services.build_forecast([pt(LAT, LON)])
@@ -202,16 +187,8 @@ def test_herd_ohne_wind_wird_uebersprungen(monkeypatch):
     assert len({f['cluster'] for f in out}) == 1
 
 
-@pytest.fixture
-def tmp_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 't.db'))
-    return db
-
-
 def test_forecast_endpoint(tmp_db, monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: winds())
-    tmp_db.init()
-    from tests.conftest import make_event
     tmp_db.upsert([make_event('f1', 'fire', LAT, LON, 5),
                    make_event('q1', 'earthquake', 37.0, -10.0, 3)])
     r = TestClient(app).get('/forecast')

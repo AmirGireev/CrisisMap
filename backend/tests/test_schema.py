@@ -3,11 +3,9 @@ import re
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import region
-from app.main import app
 from app.schema import Event, HazardModel, PlaceWarning, ProtectedAlert, Route, Zone
 
 TS = '2026-12-01T10:00:00Z'
@@ -22,7 +20,6 @@ def event(**kw):
     return e
 
 
-# Event
 def test_gueltiges_event_wird_angenommen():
     e = Event(**event())
     assert e.type == 'fire' and e.ts.tzinfo is not None
@@ -73,7 +70,6 @@ def test_alle_drei_typen():
         assert Event(**event(type=t)).type == t
 
 
-# Schätzungen tragen estimate: true
 def test_schaetzungen_sind_immer_markiert():
     assert Zone(cluster='c', hours=3, band='core', geometry=GEO).estimate is True
     assert ProtectedAlert(cluster='c', area_code='PT1', area_name='Serra', hours=6).estimate is True
@@ -101,7 +97,6 @@ def test_route_und_warnung_regeln():
     assert w.by_hour[3] == 'tight'
 
 
-# HazardModel
 def test_hazardmodel_leer_und_voll():
     assert HazardModel().model_dump() == {'events': [], 'zones': [], 'protected_alerts': [],
                                           'routes': [], 'warnings': []}
@@ -121,7 +116,6 @@ def test_hazardmodel_lehnt_kaputte_teile_ab():
         HazardModel(unbekannt=[])
 
 
-# Gebiet (region.py)
 @pytest.mark.parametrize('name,lat,lon', [
     ('Lissabon', 38.72, -9.14), ('Porto', 41.15, -8.61), ('Faro', 37.02, -7.93)])
 def test_orte_in_portugal(name, lat, lon):
@@ -143,12 +137,6 @@ def test_atlantik_liegt_im_meeresgebiet_azoren_und_madeira_nicht():
     assert not region.in_sea_box(40.42, -3.70)
 
 
-def test_health():
-    r = TestClient(app).get('/health')
-    assert r.status_code == 200 and r.json() == {'ok': True}
-
-
-# Frontend-Typen passen zum Schema
 TS_FILE = Path(__file__).resolve().parents[2] / 'frontend' / 'lib' / 'hazardModel.ts'
 
 

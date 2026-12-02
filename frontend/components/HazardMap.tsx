@@ -1,57 +1,336 @@
 // Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten und Orts-Warnungen.
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
+import {
+  Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature, type PointLike,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
+import MapCards from './MapCards';
 import StatusBar from './StatusBar';
 import { loadMapStyle } from './mapTheme';
 import {
-  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR,
-  alertText, describeEscape, fc, leaveText, uniqueAlerts, type Place, type ProtectedInfo, type Toggles,
+  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, ROUTE_COLOR, STALE_MIN,
+  alertText, expiresIn, fc, fullTime, groupEvents, leaveText, timeAgo, uniqueAlerts,
+  type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type Toggles,
 } from './mapConfig';
+import type { ProtectedAlert } from '../lib/hazardModel';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
 
+type LngLat = { lng: number; lat: number };
+type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
+  props: unknown; near: unknown };
+
+const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
+const RAW_SUFFIXES = ['raw', 'rawglow', 'rawpulse'];
+const FRESH = ['<', ['coalesce', ['get', 'life'], 1], 0.5];
+const IS_LINE = ['==', ['geometry-type'], 'LineString'];
+const IS_POINT = ['==', ['geometry-type'], 'Point'];
+const IS_END = ['has', 'end'];
+const HIDDEN = { visibility: 'none' } as const;
+
+const evId = (t: EventLayerType, suffix: string) => `ev-${t.id}-${suffix}`;
+const visibility = (show: boolean) => (show ? 'visible' : 'none');
+
+function setSourceData(map: MapLibreMap, id: string, data: Parameters<GeoJSONSource['setData']>[0]) {
+  (map.getSource(id) as GeoJSONSource).setData(data);
+}
+
+function setVisible(map: MapLibreMap, ids: string[], show: boolean) {
+  for (const id of ids) map.setLayoutProperty(id, 'visibility', visibility(show));
+}
+
+function featuresAt(map: MapLibreMap, point: PointLike, ids: string[]): MapGeoJSONFeature[] {
+  return map.queryRenderedFeatures(point, { layers: ids.filter((id) => map.getLayer(id)) });
+}
+
+function alertSummary(alerts: ProtectedAlert[]): string {
+  if (alerts.length === 0) return '';
+  const first = alertText(alerts[0]);
+  return alerts.length > 1 ? `${first} · ${alerts.length - 1} more` : first;
+}
+
 // Info-Fenster aus reinem Text, weil Namen aus externen Quellen stammen
-function showPopup(map: MapLibreMap, lngLat: { lng: number; lat: number }, title: string,
-  lines: string[]) {
+function showPopup(map: MapLibreMap, lngLat: LngLat, title: string, lines: string[]) {
   const box = document.createElement('div');
   const head = document.createElement('strong');
   head.textContent = title;
   box.append(head);
-  for (const l of lines) {
-    const d = document.createElement('div');
-    d.textContent = l;
-    box.append(d);
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.textContent = line;
+    box.append(row);
   }
   new Popup({ maxWidth: '260px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
 }
 
-const LAYER_SUFFIX = ['cluster', 'count', 'point', 'glow', 'pulse'];
-const RAW_SUFFIX = ['raw', 'rawglow', 'rawpulse'];
-const FRESH = ['<', ['coalesce', ['get', 'life'], 1], 0.5];
+// Eigenschaften verschachtelter Werte kommen von der Karte als Text zurück
+function asObject(value: unknown): Record<string, unknown> {
+  try {
+    const v = typeof value === 'string' ? JSON.parse(value) : value;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
 
-const fmtTime = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso
-    : `${d.toLocaleString('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' })} UTC`;
-};
+function textEl(tag: string, content: string, className?: string): HTMLElement {
+  const el = document.createElement(tag);
+  el.textContent = content;
+  if (className) el.className = className;
+  return el;
+}
+
+const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude', storm: 'alert level' };
+
+function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onForecast: () => void) {
+  const t = EVENT_TYPES.find((x) => x.id === p.type);
+  const extra = asObject(p.props);
+  const near = asObject(p.near);
+  const named = [extra.place, extra.name].find((x) => typeof x === 'string') as string | undefined;
+  const title = typeof near.name === 'string' ? `Near ${near.name}` : (named ?? t?.short ?? p.type);
+  const span = Date.parse(p.valid_until) - Date.parse(p.ts);
+  const left = span > 0 ? Math.min(Math.max((Date.parse(p.valid_until) - Date.now()) / span, 0), 1) : 0;
+
+  const box = document.createElement('div');
+  box.className = 'cm-pop';
+  box.append(textEl('strong', title, 'cm-pop-title'), textEl('div', t?.short ?? p.type, 'cm-pop-type'));
+  const big = textEl('div', Number(p.severity).toFixed(1), 'cm-pop-big');
+  big.append(textEl('span', STRENGTH_LABEL[p.type] ?? 'strength'));
+  const bar = document.createElement('div');
+  bar.className = 'cm-pop-bar';
+  const fill = document.createElement('div');
+  fill.style.width = `${Math.round(left * 100)}%`;
+  fill.style.background = t?.color ?? '#adb5bd';
+  bar.append(fill);
+  box.append(big, bar,
+    textEl('div', `Detected ${timeAgo(p.ts)} · expires in ${expiresIn(p.valid_until)}`, 'cm-pop-small'),
+    textEl('div', `Time: ${fullTime(p.ts)}`), textEl('div', `Valid until: ${fullTime(p.valid_until)}`));
+  if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
+  box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
+  if (p.type === 'fire') {
+    const button = textEl('button', 'Show forecast', 'cm-pop-btn');
+    button.onclick = () => { onForecast(); popup.remove(); };
+    box.append(button);
+  }
+  const popup = new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+}
+
+async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
+  const src = map.getSource(f.source) as GeoJSONSource;
+  const zoom = await src.getClusterExpansionZoom(f.properties.cluster_id);
+  map.easeTo({ center: (f.geometry as unknown as { coordinates: [number, number] }).coordinates,
+    zoom: Math.min(zoom + 0.5, 12) });
+}
+
+// Nur die Kartenmitte bleibt nahe Portugal, so beeinflusst es den Zoom nicht
+function limitCamera(map: MapLibreMap) {
+  map.on('move', () => {
+    const c = map.getCenter();
+    const lng = Math.min(Math.max(c.lng, AREA[0] - 5), AREA[2] + 5);
+    const lat = Math.min(Math.max(c.lat, AREA[1] - 5), AREA[3] + 5);
+    if (lng !== c.lng || lat !== c.lat) map.setCenter([lng, lat]);
+  });
+  // Kleinster Zoom: Portugal soll das Fenster noch zu etwa 60 % füllen
+  const limitZoom = () => {
+    const cam = map.cameraForBounds(LAND, { padding: 80 });
+    if (cam?.zoom !== undefined) map.setMinZoom(Math.max(3.5, cam.zoom - 0.5));
+  };
+  limitZoom();
+  map.on('resize', limitZoom);
+}
+
+// Alles außer Portugal wird in Wasserfarbe überdeckt, unter den Beschriftungen, die nur für Orte in Portugal gelten
+function addMask(map: MapLibreMap) {
+  const layers = map.getStyle().layers;
+  const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
+  const firstId = layers[firstSymbol].id;
+  layers.slice(firstSymbol).filter((l) => l.type !== 'symbol')
+    .forEach((l) => map.moveLayer(l.id, firstId));
+  map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
+  map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
+    'fill-color': map.getPaintProperty('water', 'fill-color') ?? '#9db9fa',
+    'fill-opacity': 1 } }, firstId);
+  const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
+  setVisible(map, labels, false);
+  fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {
+    const within = ['within', area.geometry];
+    for (const id of labels) {
+      const old = map.getFilter(id);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      map.setFilter(id, (old ? ['all', old, within] : within) as any);
+      map.setLayoutProperty(id, 'visibility', 'visible');
+    }
+  }).catch(() => {});
+}
+
+// Schräge Streifen für Schutzgebiete, damit sie sich vom einfarbigen Wald abheben
+function addHatchImage(map: MapLibreMap) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = 'rgba(27, 122, 58, 0.12)';
+  g.fillRect(0, 0, 32, 32);
+  g.strokeStyle = 'rgba(27, 122, 58, 0.6)';
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(0, 32);
+  g.lineTo(32, 0);
+  g.stroke();
+  map.addImage('protected-hatch', g.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
+}
+
+function addOverlayLayers(map: MapLibreMap) {
+  addHatchImage(map);
+  map.addSource('protected', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected', layout: HIDDEN,
+    paint: { 'fill-pattern': 'protected-hatch' } });
+  map.addLayer({ id: 'protected-line', type: 'line', source: 'protected', layout: HIDDEN,
+    paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 } });
+
+  // Prognose: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
+  map.addSource('zones', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones', layout: HIDDEN,
+    paint: { 'fill-color': '#fa5252', 'fill-opacity': 0.2 } });
+  map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones', layout: HIDDEN,
+    paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } });
+
+  const roundLine = { 'line-cap': 'round', 'line-join': 'round' } as const;
+  map.addSource('route', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: IS_LINE as never,
+    layout: roundLine, paint: { 'line-color': '#fff', 'line-width': 9 } });
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: IS_LINE as never,
+    layout: roundLine, paint: { 'line-color': ROUTE_COLOR, 'line-width': 5 } });
+  map.addLayer({ id: 'route-start', type: 'circle', source: 'route',
+    filter: ['all', IS_POINT, ['!', IS_END]] as never,
+    paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff',
+      'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'route-end', type: 'circle', source: 'route', filter: ['all', IS_POINT, IS_END] as never,
+    paint: { 'circle-radius': 7, 'circle-color': ROUTE_COLOR, 'circle-stroke-color': '#fff',
+      'circle-stroke-width': 2 } });
+
+  map.addSource('places', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'places', type: 'circle', source: 'places', layout: HIDDEN,
+    paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
+      'circle-color': ['match', ['get', 'level'], 'red', PLACE_COLOR.red,
+        'orange', PLACE_COLOR.orange, 'green', PLACE_COLOR.green, PLACE_COLOR.unknown] } });
+}
+
+// Eine Ereignis-Art zweimal: gruppiert (Quelle grp) und einzeln (Quelle raw)
+function addEventLayers(map: MapLibreMap, t: EventLayerType) {
+  const grp = evId(t, 'grp');
+  const raw = evId(t, 'raw');
+  map.addSource(grp, { type: 'geojson', data: fc([]), cluster: true, clusterRadius: 45, clusterMaxZoom: 9 });
+  map.addSource(raw, { type: 'geojson', data: fc([]) });
+
+  const radius = ['interpolate', ['linear'], ['get', 'severity'], 0, 4, 10, 12];
+  // Je älter das Ereignis im Verhältnis zu seiner Haltbarkeit, desto blasser
+  const fade = ['interpolate', ['linear'], ['coalesce', ['get', 'life'], 0], 0, 0.95, 1, 0.4];
+  const pointPaint = {
+    'circle-radius': radius, 'circle-color': t.color, 'circle-opacity': fade,
+    'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } as never;
+  const glowPaint = {
+    'circle-radius': ['*', radius, 2.2], 'circle-color': t.color, 'circle-blur': 1,
+    'circle-opacity': ['*', fade, 0.35] } as never;
+  const pulsePaint = { 'circle-radius': 8, 'circle-color': t.color, 'circle-opacity': 0 } as never;
+  const isCluster = ['has', 'point_count'];
+  const unclustered = ['!', isCluster];
+
+  map.addLayer({ id: evId(t, 'cluster'), type: 'circle', source: grp, filter: isCluster as never,
+    paint: { 'circle-color': t.color, 'circle-opacity': 0.88, 'circle-stroke-color': '#fff',
+      'circle-stroke-width': 2,
+      'circle-radius': ['step', ['get', 'point_count'], 13, 10, 17, 50, 22, 200, 28] } });
+  map.addLayer({ id: evId(t, 'count'), type: 'symbol', source: grp, filter: isCluster as never,
+    layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12,
+      'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true },
+    paint: { 'text-color': '#fff' } });
+  map.addLayer({ id: evId(t, 'glow'), type: 'circle', source: grp,
+    filter: unclustered as never, paint: glowPaint });
+  map.addLayer({ id: evId(t, 'pulse'), type: 'circle', source: grp,
+    filter: ['all', unclustered, FRESH] as never, paint: pulsePaint });
+  map.addLayer({ id: evId(t, 'point'), type: 'circle', source: grp,
+    filter: unclustered as never, paint: pointPaint });
+  map.addLayer({ id: evId(t, 'rawglow'), type: 'circle', source: raw, layout: HIDDEN, paint: glowPaint });
+  map.addLayer({ id: evId(t, 'rawpulse'), type: 'circle', source: raw, layout: HIDDEN,
+    filter: FRESH as never, paint: pulsePaint });
+  map.addLayer({ id: raw, type: 'circle', source: raw, layout: HIDDEN, paint: pointPaint });
+}
+
+// Sanft pulsierende Ringe um frische Ereignisse (aus bei "reduzierte Bewegung"), liefert die Stopp-Funktion
+function startPulse(map: MapLibreMap): () => void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const ids = EVENT_TYPES.flatMap((t) => [evId(t, 'pulse'), evId(t, 'rawpulse')]);
+  let raf = 0;
+  let last = 0;
+  const tick = (now: number) => {
+    raf = requestAnimationFrame(tick);
+    if (now - last < 50) return;
+    last = now;
+    const p = (now % 2400) / 2400;
+    for (const id of ids) {
+      map.setPaintProperty(id, 'circle-radius', 7 + p * 20);
+      map.setPaintProperty(id, 'circle-opacity', (1 - p) * 0.55);
+    }
+  };
+  raf = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(raf);
+}
+
+// Ereignisse laden, Alter (life, 0 bis 1) ergänzen, Anzahl je Art und die Liste für das Panel zurückgeben
+async function loadEvents(map: MapLibreMap): Promise<{ counts: Record<string, number>; items: EventItem[] }> {
+  const res = await fetch(`${API}/events`);
+  if (!res.ok) throw new Error(String(res.status));
+  const data = await res.json();
+  const counts: Record<string, number> = {};
+  const items: EventItem[] = [];
+  const nowMs = Date.now();
+  for (const t of EVENT_TYPES) {
+    const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
+    counts[t.id] = feats.length;
+    for (const f of feats) {
+      const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
+      f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
+      const p = f.properties;
+      items.push({ id: p.id, type: p.type, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+        severity: Number(p.severity), ts: p.ts, valid_until: p.valid_until, near: p.near ?? null,
+        place: [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '' });
+    }
+    setSourceData(map, evId(t, 'grp'), fc(feats));
+    setSourceData(map, evId(t, 'raw'), fc(feats));
+  }
+  return { counts, items };
+}
 
 export default function HazardMap() {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
   const [on, setOn] = useState<Toggles>(DEFAULT_ON);
-  const set = (key: keyof Toggles, value: boolean) => setOn((s) => ({ ...s, [key]: value }));
   const [open, setOpen] = useState(true);
-  const [status, setStatus] = useState('Loading...');
+  const [reachable, setReachable] = useState<boolean | null>(null);
+  const [lastCheck, setLastCheck] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [hourIdx, setHourIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [forecastNote, setForecastNote] = useState('');
+  const [zoneWind, setZoneWind] = useState<{ hours: number; kmh: number; from: number }[]>([]);
   const [protectedInfo, setProtectedInfo] = useState<ProtectedInfo | null>(null);
-  const [escapeNote, setEscapeNote] = useState('');
+  const [route, setRoute] = useState<RouteInfo | null>(null);
+  const [emptyDismissed, setEmptyDismissed] = useState(false);
+  const actions = useRef({ showForecast: () => {} });
+  const set = (key: keyof Toggles, value: boolean) => {
+    setOn((s) => ({ ...s, [key]: value }));
+    if (key === 'escape' && !value) setRoute(null);
+    if (key === 'forecast' && !value) setPlaying(false);
+  };
+
+  useEffect(() => {
+    actions.current.showForecast = () => { set('forecast', true); setHourIdx(0); };
+  });
   const escapeRef = useRef(false);
   const escapeToken = useRef(0);
   const [warnNote, setWarnNote] = useState('');
@@ -75,190 +354,37 @@ export default function HazardMap() {
       mapRef.current = map;
       let timer: ReturnType<typeof setInterval>;
       let alive = true;
-      let raf = 0;
-
-      // Nur die Kartenmitte bleibt nahe Portugal, so beeinflusst es den Zoom nicht
-      const clampCenter = () => {
-        const c = map.getCenter();
-        const lng = Math.min(Math.max(c.lng, AREA[0] - 5), AREA[2] + 5);
-        const lat = Math.min(Math.max(c.lat, AREA[1] - 5), AREA[3] + 5);
-        if (lng !== c.lng || lat !== c.lat) map.setCenter([lng, lat]);
-      };
-      map.on('move', clampCenter);
-
-      // Kleinster Zoom: Portugal soll das Fenster noch zu etwa 60 % füllen
-      const limitZoom = () => {
-        const cam = map.cameraForBounds(LAND, { padding: 80 });
-        if (cam?.zoom !== undefined) map.setMinZoom(Math.max(3.5, cam.zoom - 0.5));
-      };
-      limitZoom();
-      map.on('resize', limitZoom);
+      let stopPulse = () => {};
+      limitCamera(map);
 
       map.on('load', () => {
-        // Alles außer Portugal wird in Wasserfarbe überdeckt. Die Fläche liegt unter den
-        // Beschriftungen, die nur für Orte in Portugal gezeigt werden.
-        const layers = map.getStyle().layers;
-        const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
-        const firstId = layers[firstSymbol].id;
-        layers.slice(firstSymbol).filter((l) => l.type !== 'symbol')
-          .forEach((l) => map.moveLayer(l.id, firstId));
-        map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
-        map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
-          'fill-color': map.getPaintProperty('water', 'fill-color') ?? '#9db9fa',
-          'fill-opacity': 1 } }, firstId);
-        const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
-        labels.forEach((id) => map.setLayoutProperty(id, 'visibility', 'none'));
-        fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {
-          labels.forEach((id) => {
-            const old = map.getFilter(id);
-            const within = ['within', area.geometry];
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            map.setFilter(id, (old ? ['all', old, within] : within) as any);
-            map.setLayoutProperty(id, 'visibility', 'visible');
-          });
-        }).catch(() => {});
-
-        // Schutzgebiete (Natura 2000): schräge Streifen, damit sie sich vom einfarbigen Wald abheben
-        const hatch = document.createElement('canvas');
-        hatch.width = hatch.height = 32;
-        const g = hatch.getContext('2d')!;
-        g.fillStyle = 'rgba(27, 122, 58, 0.12)';
-        g.fillRect(0, 0, 32, 32);
-        g.strokeStyle = 'rgba(27, 122, 58, 0.6)';
-        g.lineWidth = 2.5;
-        for (const o of [0]) {
-          g.beginPath();
-          g.moveTo(o, 32);
-          g.lineTo(o + 32, 0);
-          g.stroke();
-        }
-        map.addImage('protected-hatch', g.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
-        map.addSource('protected', { type: 'geojson', data: fc([]) });
-        map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected',
-          layout: { visibility: 'none' },
-          paint: { 'fill-pattern': 'protected-hatch' } });
-        map.addLayer({ id: 'protected-line', type: 'line', source: 'protected',
-          layout: { visibility: 'none' },
-          paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 } });
-        // Prognose-Zonen: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
-        map.addSource('zones', { type: 'geojson', data: fc([]) });
-        map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones',
-          layout: { visibility: 'none' },
-          paint: {
-            'fill-color': '#fa5252', 'fill-opacity': 0.2 } });
-        map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones',
-          layout: { visibility: 'none' },
-          paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } });
-
-        // Fluchtroute und Orte
-        map.addSource('route', { type: 'geojson', data: fc([]) });
-        map.addLayer({ id: 'route-casing', type: 'line', source: 'route',
-          filter: ['==', ['geometry-type'], 'LineString'],
-          layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#fff', 'line-width': 9 } });
-        map.addLayer({ id: 'route-line', type: 'line', source: 'route',
-          filter: ['==', ['geometry-type'], 'LineString'],
-          layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#2b8a3e', 'line-width': 5 } });
-        map.addLayer({ id: 'route-start', type: 'circle', source: 'route',
-          filter: ['==', ['geometry-type'], 'Point'],
-          paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff',
-            'circle-stroke-width': 2 } });
-        map.addSource('places', { type: 'geojson', data: fc([]) });
-        map.addLayer({ id: 'places', type: 'circle', source: 'places',
-          layout: { visibility: 'none' },
-          paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
-            'circle-color': ['match', ['get', 'level'], 'red', PLACE_COLOR.red,
-              'orange', PLACE_COLOR.orange, 'green', PLACE_COLOR.green, PLACE_COLOR.unknown] } });
-
-        // Live-Ereignisse je Art: gruppiert und einzeln, sie liegen ganz oben
-        for (const t of EVENT_TYPES) {
-          const grp = `ev-${t.id}-grp`;
-          map.addSource(grp, { type: 'geojson', data: fc([]), cluster: true, clusterRadius: 45,
-            clusterMaxZoom: 9 });
-          map.addSource(`ev-${t.id}-raw`, { type: 'geojson', data: fc([]) });
-          const radius = ['interpolate', ['linear'], ['get', 'severity'], 0, 4, 10, 12];
-          // Je älter das Ereignis im Verhältnis zu seiner Haltbarkeit, desto blasser
-          const fade = ['interpolate', ['linear'], ['coalesce', ['get', 'life'], 0], 0, 0.95, 1, 0.4];
-          const pointPaint = {
-            'circle-radius': radius, 'circle-color': t.color, 'circle-opacity': fade,
-            'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } as never;
-          const glowPaint = {
-            'circle-radius': ['*', radius, 2.2], 'circle-color': t.color, 'circle-blur': 1,
-            'circle-opacity': ['*', fade, 0.35] } as never;
-          const pulsePaint = { 'circle-radius': 8, 'circle-color': t.color, 'circle-opacity': 0 } as never;
-          const unclustered = ['!', ['has', 'point_count']];
-          map.addLayer({ id: `ev-${t.id}-cluster`, type: 'circle', source: grp,
-            filter: ['has', 'point_count'],
-            paint: { 'circle-color': t.color, 'circle-opacity': 0.88, 'circle-stroke-color': '#fff',
-              'circle-stroke-width': 2,
-              'circle-radius': ['step', ['get', 'point_count'], 13, 10, 17, 50, 22, 200, 28] } });
-          map.addLayer({ id: `ev-${t.id}-count`, type: 'symbol', source: grp,
-            filter: ['has', 'point_count'],
-            layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12,
-              'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true },
-            paint: { 'text-color': '#fff' } });
-          map.addLayer({ id: `ev-${t.id}-glow`, type: 'circle', source: grp,
-            filter: unclustered as never, paint: glowPaint });
-          map.addLayer({ id: `ev-${t.id}-pulse`, type: 'circle', source: grp,
-            filter: ['all', unclustered, FRESH] as never, paint: pulsePaint });
-          map.addLayer({ id: `ev-${t.id}-point`, type: 'circle', source: grp,
-            filter: unclustered as never, paint: pointPaint });
-          map.addLayer({ id: `ev-${t.id}-rawglow`, type: 'circle', source: `ev-${t.id}-raw`,
-            layout: { visibility: 'none' }, paint: glowPaint });
-          map.addLayer({ id: `ev-${t.id}-rawpulse`, type: 'circle', source: `ev-${t.id}-raw`,
-            layout: { visibility: 'none' }, filter: FRESH as never, paint: pulsePaint });
-          map.addLayer({ id: `ev-${t.id}-raw`, type: 'circle', source: `ev-${t.id}-raw`,
-            layout: { visibility: 'none' }, paint: pointPaint });
-        }
+        // Auf kleinen Bildschirmen startet das Panel eingeklappt
+        if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
+        addMask(map);
+        addOverlayLayers(map);
+        // Live-Ereignisse zuletzt, damit sie ganz oben liegen
+        for (const t of EVENT_TYPES) addEventLayers(map, t);
         setReady(true);
-
-        // Sanft pulsierende Ringe um frische Ereignisse (aus bei "reduzierte Bewegung")
-        const pulseIds = EVENT_TYPES.flatMap((t) => [`ev-${t.id}-pulse`, `ev-${t.id}-rawpulse`]);
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          let last = 0;
-          const tick = (now: number) => {
-            raf = requestAnimationFrame(tick);
-            if (now - last < 50) return;
-            last = now;
-            const p = (now % 2400) / 2400;
-            for (const id of pulseIds) {
-              map.setPaintProperty(id, 'circle-radius', 7 + p * 20);
-              map.setPaintProperty(id, 'circle-opacity', (1 - p) * 0.55);
-            }
-          };
-          raf = requestAnimationFrame(tick);
-        }
+        stopPulse = startPulse(map);
 
         const load = async () => {
           try {
-            const res = await fetch(`${API}/events`);
-            if (!res.ok) throw new Error(String(res.status));
-            const data = await res.json();
-            const n: Record<string, number> = {};
-            for (const t of EVENT_TYPES) {
-              const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
-              n[t.id] = feats.length;
-              const nowMs = Date.now();
-              for (const f of feats) {
-                const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
-                f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
-              }
-              (map.getSource(`ev-${t.id}-grp`) as GeoJSONSource).setData(fc(feats));
-              (map.getSource(`ev-${t.id}-raw`) as GeoJSONSource).setData(fc(feats));
-            }
+            const [loaded, status] = await Promise.all([
+              loadEvents(map), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
             if (!alive) return;
-            setCounts(n);
-            setStatus(`Updated ${new Date().toLocaleTimeString('en-GB')}`);
+            setCounts(loaded.counts);
+            setEvents(loaded.items);
+            setLastCheck(status?.last_ingest ?? null);
+            setNow(Date.now());
+            setReachable(true);
           } catch {
-            if (alive) setStatus('Data server not reachable');
+            if (alive) setReachable(false);
           }
         };
         load();
         timer = setInterval(load, 60_000);
       });
 
-      // Fluchtroute berechnen, bei fehlenden Straßendaten alle 10 Sekunden nachfragen
       const requestEscape = async (lng: number, lat: number, token: number) => {
         try {
           const res = await fetch(`${API}/escape?lat=${lat}&lon=${lng}`);
@@ -267,54 +393,46 @@ export default function HazardMap() {
           if (!alive || token !== escapeToken.current) return;
           const feats: object[] = [{ type: 'Feature', properties: {},
             geometry: { type: 'Point', coordinates: [lng, lat] } }];
-          if (r.state === 'ok') feats.push({ type: 'Feature', properties: {}, geometry: r.line });
-          (map.getSource('route') as GeoJSONSource).setData(fc(feats));
-          setEscapeNote(describeEscape(r));
+          if (r.state === 'ok') {
+            feats.push({ type: 'Feature', properties: {}, geometry: r.line });
+            const end = r.line.coordinates[r.line.coordinates.length - 1];
+            feats.push({ type: 'Feature', properties: { end: true }, geometry: { type: 'Point', coordinates: end } });
+          }
+          setSourceData(map, 'route', fc(feats));
+          setRoute(r);
         } catch {
-          if (alive && token === escapeToken.current) setEscapeNote('Route service not available.');
+          if (alive && token === escapeToken.current) setRoute({ state: 'unavailable' });
         }
       };
 
-      const clusterLayers = EVENT_TYPES.map((t) => `ev-${t.id}-cluster`);
-      const pointLayers = EVENT_TYPES.flatMap((t) => [`ev-${t.id}-point`, `ev-${t.id}-raw`]);
+      // Reihenfolge beim Klick: Gruppe, Ort, Fluchtroute, Ereignis, Schutzgebiet
+      const clusterLayers = EVENT_TYPES.map((t) => evId(t, 'cluster'));
+      const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw')]);
       map.on('click', async (e) => {
-        const has = (ids: string[]) => ids.filter((id) => map.getLayer(id));
-        const grp = map.queryRenderedFeatures(e.point, { layers: has(clusterLayers) });
-        if (grp.length) {
-          const f = grp[0];
-          const src = map.getSource(f.source) as GeoJSONSource;
-          const zoom = await src.getClusterExpansionZoom(f.properties.cluster_id);
-          map.easeTo({ center: (f.geometry as unknown as { coordinates: [number, number] }).coordinates,
-            zoom: Math.min(zoom + 0.5, 12) });
+        const cluster = featuresAt(map, e.point, clusterLayers);
+        if (cluster.length) {
+          await zoomIntoCluster(map, cluster[0]);
           return;
         }
-        const hit = map.queryRenderedFeatures(e.point, { layers: has(['places']) });
-        if (hit.length) {
-          const p = hit[0].properties as Place;
+        const place = featuresAt(map, e.point, ['places']);
+        if (place.length) {
+          const p = place[0].properties as Place;
           showPopup(map, e.lngLat, p.name, [
             PLACE_LABEL[p.level] ?? p.level, leaveText(p), 'Not an official warning']);
           return;
         }
         if (escapeRef.current) {
           escapeToken.current += 1;
-          setEscapeNote('Calculating route...');
+          setRoute({ state: 'loading' });
           requestEscape(e.lngLat.lng, e.lngLat.lat, escapeToken.current);
           return;
         }
-        const ev = map.queryRenderedFeatures(e.point, { layers: has(pointLayers) });
+        const ev = featuresAt(map, e.point, pointLayers);
         if (ev.length) {
-          const p = ev[0].properties as { type: string; severity: number; ts: string;
-            valid_until: string; source: string; props: unknown };
-          const t = EVENT_TYPES.find((x) => x.id === p.type);
-          let extra = p.props as Record<string, unknown>;
-          if (typeof extra === 'string') extra = JSON.parse(extra);
-          const detail = [extra?.place, extra?.name].filter((x) => typeof x === 'string') as string[];
-          showPopup(map, e.lngLat, t?.short ?? p.type, [
-            ...detail, `Strength: ${Number(p.severity).toFixed(1)}`, `Time: ${fmtTime(p.ts)}`,
-            `Valid until: ${fmtTime(p.valid_until)}`, `Source: ${p.source}`]);
+          showEventPopup(map, e.lngLat, ev[0].properties as EventProps, () => actions.current.showForecast());
           return;
         }
-        const area = map.queryRenderedFeatures(e.point, { layers: has(['protected-fill']) });
+        const area = featuresAt(map, e.point, ['protected-fill']);
         if (area.length) {
           const p = area[0].properties as { name: string; code: string };
           showPopup(map, e.lngLat, p.name, [`Code: ${p.code}`, 'Natura 2000 protected area']);
@@ -324,7 +442,7 @@ export default function HazardMap() {
         map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
       }
-      stop = () => { alive = false; clearInterval(timer); cancelAnimationFrame(raf); mapRef.current = null; map.remove(); };
+      stop = () => { alive = false; clearInterval(timer); stopPulse(); mapRef.current = null; map.remove(); };
     });
     return () => { off = true; stop?.(); };
   }, []);
@@ -335,34 +453,25 @@ export default function HazardMap() {
     if (!map || !ready) return;
     for (const t of EVENT_TYPES) {
       const show = on[t.key];
-      for (const s of LAYER_SUFFIX) {
-        map.setLayoutProperty(`ev-${t.id}-${s}`, 'visibility', show && on.group ? 'visible' : 'none');
-      }
-      for (const s of RAW_SUFFIX) {
-        map.setLayoutProperty(`ev-${t.id}-${s}`, 'visibility', show && !on.group ? 'visible' : 'none');
-      }
+      setVisible(map, GROUPED_SUFFIXES.map((s) => evId(t, s)), show && on.group);
+      setVisible(map, RAW_SUFFIXES.map((s) => evId(t, s)), show && !on.group);
     }
   }, [ready, on]);
 
-  // Ebenen ein- und ausblenden
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    for (const id of ['zones-possible', 'zones-core']) {
-      map.setLayoutProperty(id, 'visibility', on.forecast ? 'visible' : 'none');
-    }
-    map.setLayoutProperty('places', 'visibility', on.warn ? 'visible' : 'none');
-    for (const id of ['protected-fill', 'protected-line']) {
-      map.setLayoutProperty(id, 'visibility', on.protectedAreas ? 'visible' : 'none');
-    }
+    setVisible(map, ['zones-possible', 'zones-core'], on.forecast);
+    setVisible(map, ['places'], on.warn);
+    setVisible(map, ['protected-fill', 'protected-line'], on.protectedAreas);
   }, [ready, on]);
 
   // Zeitpunkt der Prognose
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    for (const [id, b] of [['zones-possible', 'possible'], ['zones-core', 'core']]) {
-      map.setFilter(id, ['all', ['==', ['get', 'hours'], HOURS[hourIdx]], ['==', ['get', 'band'], b]]);
+    for (const [id, band] of [['zones-possible', 'possible'], ['zones-core', 'core']]) {
+      map.setFilter(id, ['all', ['==', ['get', 'hours'], HOURS[hourIdx]], ['==', ['get', 'band'], band]]);
     }
   }, [ready, hourIdx]);
 
@@ -377,7 +486,12 @@ export default function HazardMap() {
           fetch(`${API}/forecast`), fetch(`${API}/protected-alerts`)]);
         if (!zonesRes.ok) throw new Error(String(zonesRes.status));
         const zones = await zonesRes.json();
-        (map.getSource('zones') as GeoJSONSource).setData(zones);
+        setSourceData(map, 'zones', zones);
+        setZoneWind(zones.features
+          .filter((f: { properties: { band: string; wind_kmh?: number } }) => f.properties.band === 'possible'
+            && f.properties.wind_kmh != null)
+          .map((f: { properties: { hours: number; wind_kmh: number; wind_from: number } }) => ({
+            hours: f.properties.hours, kmh: f.properties.wind_kmh, from: f.properties.wind_from })));
         const n = new Set(zones.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
         if (!alive) return;
         if (alertsRes.ok) {
@@ -394,12 +508,19 @@ export default function HazardMap() {
     return () => { alive = false; clearInterval(t); };
   }, [ready]);
 
+  // Abspielen der Prognose: alle paar Sekunden zum nächsten Zeitpunkt
+  useEffect(() => {
+    if (!playing || !on.forecast) return;
+    const t = setInterval(() => setHourIdx((i) => (i + 1) % HOURS.length), 1600);
+    return () => clearInterval(t);
+  }, [playing, on.forecast]);
+
   // Fluchtroute: Klick-Modus und Aufräumen
   useEffect(() => {
     escapeRef.current = on.escape;
     escapeToken.current += 1;
     const map = mapRef.current;
-    if (!on.escape && map && ready) (map.getSource('route') as GeoJSONSource).setData(fc([]));
+    if (!on.escape && map && ready) setSourceData(map, 'route', fc([]));
   }, [ready, on.escape]);
 
   // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern
@@ -407,7 +528,7 @@ export default function HazardMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    if (!on.warn) { (map.getSource('places') as GeoJSONSource).setData(fc([])); return; }
+    if (!on.warn) { setSourceData(map, 'places', fc([])); return; }
     let alive = true;
     let t: ReturnType<typeof setTimeout>;
     const load = async () => {
@@ -419,16 +540,16 @@ export default function HazardMap() {
         if (!alive) return;
         if (r.state === 'computing') {
           next = 10_000;
-          (map.getSource('places') as GeoJSONSource).setData(fc([]));
+          setSourceData(map, 'places', fc([]));
           setWarnNote('Calculating warnings...');
         } else if (r.state === 'unavailable') {
-          (map.getSource('places') as GeoJSONSource).setData(fc([]));
+          setSourceData(map, 'places', fc([]));
           setWarnNote('Warnings currently unavailable.');
         } else if (r.state === 'no_fire') {
           setWarnNote('No active fire, so no village is at risk.');
         } else {
           const list: Place[] = r.places;
-          (map.getSource('places') as GeoJSONSource).setData(fc(list.map((p) => ({
+          setSourceData(map, 'places', fc(list.map((p) => ({
             type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
           const bad = list.filter((p) => p.level === 'red' || p.level === 'orange').length;
           setWarnNote(`${bad} of ${list.length} nearby places may be cut off soon. Click a place for details.`);
@@ -442,28 +563,43 @@ export default function HazardMap() {
     return () => { alive = false; clearTimeout(t); };
   }, [ready, on.warn, fireCount]);
 
-  // Schutzgebiete einmal laden, wenn die Ebene zum ersten Mal an ist
+  // Schutzgebiete laden, sobald die Ebene an ist
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !on.protectedAreas) return;
     let alive = true;
     fetch(`${API}/protected`).then((r) => r.json()).then((r) => {
-      if (alive) (map.getSource('protected') as GeoJSONSource).setData(r.geojson);
+      if (alive) setSourceData(map, 'protected', r.geojson);
     }).catch(() => {});
     return () => { alive = false; };
   }, [ready, on.protectedAreas]);
 
   // Warnung: eine mögliche Feuerzone kann ein Schutzgebiet erreichen
   const alerts = uniqueAlerts(protectedInfo?.available ? protectedInfo.alerts : []);
+  const stale = lastCheck !== null && now - Date.parse(lastCheck) > STALE_MIN * 60_000;
+  const windNow = zoneWind.find((z) => z.hours === HOURS[hourIdx]) ?? null;
+
+  const flyToEvent = (g: EventGroup) => mapRef.current?.flyTo({ center: [g.lon, g.lat], zoom: 10.5 });
+  const clearRoute = () => {
+    escapeToken.current += 1;
+    setRoute(null);
+    const map = mapRef.current;
+    if (map && ready) setSourceData(map, 'route', fc([]));
+  };
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
-      <StatusBar counts={counts} status={status}
-        alert={alerts.length > 0 ? `${alertText(alerts[0])}${alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}` : ''} />
+      <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
+        alert={alertSummary(alerts)} />
+      <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
+        lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
+        route={route} onClearRoute={clearRoute} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
-        forecastNote={forecastNote} protectedInfo={protectedInfo} escapeNote={escapeNote}
-        warnNote={warnNote} status={status} open={open} setOpen={setOpen} />
+        forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
+        playing={playing} setPlaying={setPlaying} groups={groupEvents(events)} onPickEvent={flyToEvent}
+        protectedInfo={protectedInfo} warnNote={warnNote} lastCheck={lastCheck} now={now}
+        open={open} setOpen={setOpen} />
     </div>
   );
 }

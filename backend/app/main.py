@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from app import db, services
 from app.region import in_land
-from app.routing import graph as routing, precompute
+from app.routing import graph as routing, places, precompute
 from app.protected import natura
 
 load_dotenv()
@@ -28,24 +28,35 @@ def health():
     return {'ok': True}
 
 
+def _event_feature(r):
+    props = {'id': r['id'], 'type': r['type'], 'severity': r['severity'], 'ts': r['ts'],
+             'valid_until': r['valid_until'], 'source': r['source'], 'props': json.loads(r['props'] or '{}')}
+    if r['type'] == 'fire':
+        props['near'] = places.nearest_place(r['lat'], r['lon'])
+    return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
+            'properties': props}
+
+
 @app.get('/events')
 def events(type: str | None = None):
-    # Nur gültige Ereignisse, mit Zeitstempel und "gültig bis"
-    return {'type': 'FeatureCollection', 'features': [{
-        'type': 'Feature',
-        'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
-        'properties': {'id': r['id'], 'type': r['type'], 'severity': r['severity'],
-                       'ts': r['ts'], 'valid_until': r['valid_until'], 'source': r['source'],
-                       'props': json.loads(r['props'] or '{}')}} for r in db.list_events(type)]}
+    # Nur gültige Ereignisse, mit Zeitstempel und "gültig bis", Brände mit dem nächsten Ort
+    return {'type': 'FeatureCollection', 'features': [_event_feature(r) for r in db.list_events(type)]}
 
 
-def load_fire_points():
-    return db.list_events('fire')
+@app.get('/status')
+def status():
+    # Wann die Datenquellen zuletzt abgerufen wurden
+    last = db.load_result('ingest')
+    return {'last_ingest': db.iso(last[0]) if last else None}
+
+
+def _fire_forecast():
+    return services.build_forecast(db.list_events('fire'))
 
 
 @app.get('/forecast')
 def forecast():
-    return services.to_geojson(services.build_forecast(load_fire_points()))
+    return services.to_geojson(_fire_forecast())
 
 
 @app.get('/protected')
@@ -60,12 +71,12 @@ def protected():
 def protected_alerts():
     # Reine Regel, keine KI: berührt die mögliche Zone ein Schutzgebiet?
     return {'available': natura.has_file(),
-            'alerts': natura.alerts(services.build_forecast(load_fire_points()))}
+            'alerts': natura.alerts(_fire_forecast())}
 
 
 def _zones():
     # Vorberechnete Zonen, sonst frisch gerechnet
-    return precompute.current_zones() or services.zones_from(services.build_forecast(load_fire_points()))
+    return precompute.current_zones() or services.zones_from(_fire_forecast())
 
 
 @app.get('/escape')
