@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app import region
-from app.schema import Event, HazardModel, PlaceWarning, ProtectedAlert, Report, Route, Zone
+from app.schema import Answer, Event, HazardModel, PlaceWarning, ProtectedAlert, Report, Route, Zone
 
 TS = '2026-12-01T10:00:00Z'
 UNTIL = '2026-12-03T10:00:00Z'
@@ -148,6 +148,6 @@ def ts_fields(name):
 
 @pytest.mark.parametrize('model,ts_name', [
     (Event, 'HazardEvent'), (Zone, 'Zone'), (ProtectedAlert, 'ProtectedAlert'),
-    (Route, 'Route'), (PlaceWarning, 'PlaceWarning'), (Report, 'Report'), (HazardModel, 'HazardModel')])
+    (Route, 'Route'), (PlaceWarning, 'PlaceWarning'), (Report, 'Report'), (Answer, 'Answer'), (HazardModel, 'HazardModel')])
 def test_typen_im_frontend_stimmen(model, ts_name):
     assert ts_fields(ts_name) == set(model.model_fields), ts_name

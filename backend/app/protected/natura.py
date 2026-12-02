@@ -1,10 +1,12 @@
 # Liest die Natura-2000-Datei einmal und prüft, ob eine mögliche Feuerzone ein Schutzgebiet berühren kann.
 import functools
 import json
+import math
 import os
 
 from shapely import STRtree
-from shapely.geometry import mapping, shape
+from shapely.geometry import Point, mapping, shape
+from shapely.ops import nearest_points
 
 from app.schema import ProtectedAlert
 
@@ -44,6 +46,25 @@ def load():
 
 def geojson():
     return load()[2]
+
+
+def at(lat, lon, near_km=10):
+    # Gebiete, in denen der Punkt liegt, und sonst das nächste Gebiet in der Nähe
+    if not has_file():
+        return None
+    areas, tree, _ = load()
+    p = Point(lon, lat)
+    inside = [areas[i] for i in tree.query(p, predicate='intersects')]
+    if inside:
+        return {'inside': [{'name': a['name'], 'code': a['code']} for a in inside], 'nearest': None}
+    best = None
+    for i in tree.query(p.buffer(near_km / 90)):
+        a = areas[i]
+        q = nearest_points(a['geom'], p)[0]
+        km = 111.2 * math.hypot((q.x - lon) * math.cos(math.radians(lat)), q.y - lat)
+        if km <= near_km and (best is None or km < best['km']):
+            best = {'name': a['name'], 'code': a['code'], 'km': round(km, 1)}
+    return {'inside': [], 'nearest': best}
 
 
 def alerts(forecast):

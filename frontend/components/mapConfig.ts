@@ -1,5 +1,5 @@
 // Gemeinsame Konstanten, Typen und Hilfsfunktionen für die Karte und die Seitenleiste.
-import type { ProtectedAlert, Report } from '../lib/hazardModel';
+import type { ProtectedAlert } from '../lib/hazardModel';
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -118,19 +118,19 @@ export type Place = { name: string; lon: number; lat: number; status_now: string
 export type Toggles = {
   fire: boolean; quake: boolean; storm: boolean; group: boolean; replay: boolean;
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
-  sim: boolean; report: boolean;
+  sim: boolean;
 };
 // Live-Ereignisse und Gruppieren sind an, alle Zusatz-Ebenen aus (die Warnung läuft immer automatisch)
 export const DEFAULT_ON: Toggles = {
   fire: true, quake: true, storm: true, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
-  sim: false, report: false,
+  sim: false,
 };
 
 export type WarningsResult = { state: string; places: Place[] };
 export type SimView = { zones: { features: object[] }; alerts: ProtectedAlert[]; warnings: WarningsResult };
 export type SimResult = { state: string; params: { speed_factor: number; turn_deg: number };
-  before: SimView; after: SimView; report: Report | null };
+  before: SimView; after: SimView };
 
 export const SIM_SPEED = { min: 0.5, max: 3, step: 0.1, start: 1 };
 export const SIM_TURN = { min: -180, max: 180, step: 5, start: 0 };
@@ -146,11 +146,6 @@ export function turnText(deg: number): string {
 
 export function atRisk(w: WarningsResult | undefined): Place[] {
   return (w?.places ?? []).filter((p) => p.level === 'red' || p.level === 'orange');
-}
-
-export function reportHint(r: Report): string {
-  return r.source === 'ai' ? 'AI-generated from estimated values'
-    : 'Automatic summary from estimated values (AI not available)';
 }
 
 // key ist zugleich der Schalter und der Name des Symbols

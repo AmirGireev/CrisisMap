@@ -102,6 +102,28 @@ class Report(Strict):
     estimate: Literal[True] = True
 
 
+class Answer(Strict):
+    text: str = Field(max_length=1200)
+    source: Literal['ai', 'fallback']
+    estimate: Literal[True] = True
+
+
+class SummaryRequest(Strict):
+    model_config = ConfigDict(extra='forbid')
+    topic: Literal['overview', 'fires', 'protected', 'villages', 'wind', 'forecast', 'routes', 'quakes',
+                   'storms', 'data', 'spot']
+    lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def _spot(self):
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError('lat und lon nur zusammen')
+        if self.topic == 'spot' and self.lat is None:
+            raise ValueError('Thema spot braucht einen Ort')
+        return self
+
+
 class SimulateRequest(Strict):
     speed_factor: float = Field(ge=0.5, le=3, allow_inf_nan=False)
     turn_deg: float = Field(ge=-180, le=180, allow_inf_nan=False)

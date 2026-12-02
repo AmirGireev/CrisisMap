@@ -167,7 +167,7 @@ def _numbers(text):
     return [float(x) for x in re.findall(r'\d+(?:\.\d+)?', text)]
 
 
-def _check_ai(text, facts_json):
+def _check_ai(text, facts_json, force_estimate=True):
     # Der Text muss kurz sein, ohne Links, und darf keine Zahlen enthalten, die nicht in den Fakten stehen
     if not text:
         return None
@@ -180,13 +180,13 @@ def _check_ai(text, facts_json):
         if not any(abs(x - k) <= max(0.5, 0.05 * k) for k in known):
             return None
     sentences = re.split(r'(?<=[.!?])\s+', text)[:MAX_SENTENCES]
-    if 'estimat' not in text.lower():
+    if force_estimate and 'estimat' not in text.lower():
         sentences = sentences[:MAX_SENTENCES - 1] + ['All values are estimates.']
     text = ' '.join(sentences)
     return text if len(text) <= MAX_CHARS else None
 
 
-def _generate(facts_json):
+def call_gemini(system, contents, max_tokens=1024):
     key = os.environ.get('GEMINI_API_KEY')
     if not key or key == 'dein_key':
         raise RuntimeError('kein Gemini-Schlüssel')
@@ -194,10 +194,14 @@ def _generate(facts_json):
     from google.genai import types
     client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
     r = client.models.generate_content(
-        model=os.environ.get('GEMINI_MODEL') or 'gemini-2.5-flash',
-        contents=f'FACTS (JSON):\n{facts_json}',
-        config=types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.2, max_output_tokens=1024))
+        model=os.environ.get('GEMINI_MODEL') or 'gemini-2.5-flash', contents=contents,
+        config=types.GenerateContentConfig(system_instruction=system, temperature=0.2,
+                                           max_output_tokens=max_tokens))
     return r.text
+
+
+def _generate(facts_json):
+    return call_gemini(SYSTEM, f'FACTS (JSON):\n{facts_json}')
 
 
 def _allowed():

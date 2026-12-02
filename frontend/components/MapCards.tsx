@@ -1,7 +1,6 @@
-// Kleine Karten unten links: Hinweis bei keinem Brand, Zusammenfassung der Fluchtroute und der Lagebericht.
+// Kleine Karten unten links: Hinweis bei keinem Brand und die Zusammenfassung der Fluchtroute.
 import styles from './MapCards.module.css';
-import { clockTime, describeEscape, minutesText, reportHint, type RouteInfo } from './mapConfig';
-import type { Report } from '../lib/hazardModel';
+import { clockTime, describeEscape, minutesText, type RouteInfo } from './mapConfig';
 
 type Props = {
   noFires: boolean;
@@ -10,24 +9,7 @@ type Props = {
   onDismissEmpty: () => void;
   route: RouteInfo | null;
   onClearRoute: () => void;
-  report: Report | null;
-  reportTitle: string;
-  reportLoading: boolean;
-  onCloseReport?: () => void;
 };
-
-function ReportCard({ report, title, onClose }: { report: Report; title: string; onClose?: () => void }) {
-  return (
-    <div className={styles.card} role="status">
-      <div className={styles.head}>
-        <strong>{title}</strong>
-        {onClose && <button className={styles.link} onClick={onClose}>Hide</button>}
-      </div>
-      <div>{report.text}</div>
-      <div className={styles.note}>{reportHint(report)}. Not an official warning.</div>
-    </div>
-  );
-}
 
 function RouteCard({ route, onClear }: { route: RouteInfo; onClear: () => void }) {
   const found = route.state === 'ok';
@@ -64,13 +46,6 @@ export default function MapCards(p: Props) {
   return (
     <div className={styles.stack}>
       {p.route && <RouteCard route={p.route} onClear={p.onClearRoute} />}
-      {p.report && <ReportCard report={p.report} title={p.reportTitle} onClose={p.onCloseReport} />}
-      {p.reportLoading && (
-        <div className={styles.card} role="status">
-          <strong>{p.reportTitle}</strong>
-          <div className={styles.note}>Writing the report...</div>
-        </div>
-      )}
       {p.noFires && (
         <div className={styles.card} role="status">
           <div className={styles.head}>

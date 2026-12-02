@@ -198,9 +198,6 @@ export default function LayerPanel(p: Props) {
             onChange={(v) => set('sim', v)} />
           {on.sim && <SimPanel sim={p.sim} setSim={p.setSim} />}
 
-          <Row label="AI situation report" icon={<Icon name="doc" />} checked={on.report}
-            onChange={(v) => set('report', v)} />
-
           <Row label="Escape route (click on the map)" icon={<Icon name="route" />} checked={on.escape}
             onChange={(v) => set('escape', v)} />
 
@@ -254,7 +251,7 @@ export default function LayerPanel(p: Props) {
           <div className={styles.info}>
             <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
             <div>Estimates only. Not an official warning: follow the fire service and civil protection.</div>
-            <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000. Report text: Google Gemini.</div>
+            <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000. AI text: Google Gemini.</div>
           </div>
         )}
         <button className={styles.infoButton} onClick={() => setInfo(!info)} aria-expanded={info}>

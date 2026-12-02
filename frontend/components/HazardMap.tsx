@@ -2,10 +2,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature, type PointLike,
+  AttributionControl, Map as MapLibreMap, Popup, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature, type PointLike,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
+import SummaryPanel from './SummaryPanel';
 import MapCards from './MapCards';
 import StatusBar from './StatusBar';
 import WindFlow from './WindFlow';
@@ -18,7 +19,7 @@ import {
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
-import type { ProtectedAlert, Report } from '../lib/hazardModel';
+import type { ProtectedAlert } from '../lib/hazardModel';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
@@ -70,6 +71,20 @@ function showPopup(map: MapLibreMap, lngLat: LngLat, title: string, lines: strin
     box.append(row);
   }
   new Popup({ maxWidth: '260px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+}
+
+// Die Quellenangabe der Karte ist standardmäßig zugeklappt (nur der kleine i-Knopf)
+function collapseAttribution(map: MapLibreMap) {
+  const box = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+  box?.removeAttribute('open');
+  box?.classList.remove('maplibregl-compact-show');
+}
+
+function addCollapsedAttribution(map: MapLibreMap) {
+  map.addControl(new AttributionControl({ compact: true }));
+  collapseAttribution(map);
+  map.once('load', () => collapseAttribution(map));
+  map.once('idle', () => collapseAttribution(map));
 }
 
 // Eigenschaften verschachtelter Werte kommen von der Karte als Text zurück
@@ -269,6 +284,11 @@ function addOverlayLayers(map: MapLibreMap) {
     paint: { 'circle-radius': 7, 'circle-color': ROUTE_COLOR, 'circle-stroke-color': '#fff',
       'circle-stroke-width': 2 } });
 
+  map.addSource('summary-spot', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'summary-spot', type: 'circle', source: 'summary-spot', paint: {
+    'circle-radius': 8, 'circle-color': '#1c7ed6', 'circle-opacity': 0.25, 'circle-stroke-color': '#1c7ed6',
+    'circle-stroke-width': 3 } });
+
   map.addSource('places', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'places', type: 'circle', source: 'places', layout: HIDDEN,
     paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
@@ -427,7 +447,8 @@ export default function HazardMap() {
   const [simSpeed, setSimSpeed] = useState(SIM_SPEED.start);
   const [simTurn, setSimTurn] = useState(SIM_TURN.start);
   const [simResult, setSimResult] = useState<SimResult | null>(null);
-  const [report, setReport] = useState<Report | null>(null);
+  const [summarySpot, setSummarySpot] = useState<LngLat | null>(null);
+  const [summaryPicking, setSummaryPicking] = useState(false);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const simActive = on.sim && simResult?.state === 'ok';
   const actions = useRef({ showForecast: () => {} });
@@ -444,7 +465,6 @@ export default function HazardMap() {
       if (value) setOn((s) => ({ ...s, forecast: true }));
       setSimResult(null);
     }
-    if (key === 'report' && !value) setReport(null);
     if (key === 'replay' && !value) {
       setReplayPlaying(false);
       setReplayStep(REPLAY_HOURS);
@@ -457,6 +477,7 @@ export default function HazardMap() {
     routeOk.current = route?.state === 'ok';
   });
   const escapeRef = useRef(false);
+  const summaryPickRef = useRef(false);
   const escapeToken = useRef(0);
   const [warnNote, setWarnNote] = useState('');
 
@@ -475,8 +496,10 @@ export default function HazardMap() {
         dragRotate: true,
         maxPitch: 0,
         pitchWithRotate: false,
+        attributionControl: false,
       });
       mapRef.current = map;
+      addCollapsedAttribution(map);
       let timer: ReturnType<typeof setInterval>;
       let alive = true;
       let stopPulse = () => {};
@@ -538,6 +561,11 @@ export default function HazardMap() {
       const clusterLayers = EVENT_TYPES.map((t) => evId(t, 'cluster'));
       const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw')]);
       map.on('click', async (e) => {
+        if (summaryPickRef.current) {
+          setSummarySpot({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+          setSummaryPicking(false);
+          return;
+        }
         const cluster = featuresAt(map, e.point, clusterLayers);
         if (cluster.length) {
           await zoomIntoCluster(map, cluster[0]);
@@ -686,6 +714,16 @@ export default function HazardMap() {
     return () => clearInterval(t);
   }, [playing, on.forecast]);
 
+  // Gewählter Ort für den Assistenten: Markierung und Fadenkreuz beim Auswählen
+  useEffect(() => {
+    summaryPickRef.current = summaryPicking;
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.getCanvas().style.cursor = summaryPicking ? 'crosshair' : '';
+    setSourceData(map, 'summary-spot', fc(summarySpot ? [{ type: 'Feature', properties: {},
+      geometry: { type: 'Point', coordinates: [summarySpot.lng, summarySpot.lat] } }] : []));
+  }, [ready, summarySpot, summaryPicking]);
+
   // Fluchtroute: Klick-Modus und Aufräumen
   useEffect(() => {
     escapeRef.current = on.escape;
@@ -733,21 +771,6 @@ export default function HazardMap() {
     setSimSpeed(speed);
     setSimTurn(turn);
   };
-
-  // Lagebericht laden, solange er eingeschaltet ist
-  useEffect(() => {
-    if (!on.report) return;
-    let alive = true;
-    const load = () => fetch(`${API}/report`).then((r) => {
-      if (!r.ok) throw new Error(String(r.status));
-      return r.json();
-    }).then((j) => { if (alive) setReport(j); }).catch(() => {
-      if (alive) setReport({ text: 'The situation report is currently unavailable.', source: 'fallback', estimate: true });
-    });
-    load();
-    const t = setInterval(load, 60_000);
-    return () => { alive = false; clearInterval(t); };
-  }, [on.report, fireCount]);
 
   // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern.
   // Läuft eine Simulation, zeigt die Karte deren Orte.
@@ -829,9 +852,9 @@ export default function HazardMap() {
       <WindFlow map={mapObj} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
         lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
-        route={route} onClearRoute={clearRoute}
-        report={on.report ? report : null} reportTitle="Situation report"
-        reportLoading={on.report && report === null} onCloseReport={() => set('report', false)} />
+        route={route} onClearRoute={clearRoute} />
+      <SummaryPanel spot={summarySpot} picking={summaryPicking}
+        onPick={() => setSummaryPicking(!summaryPicking)} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}

@@ -1,10 +1,11 @@
-# Startpunkt der API mit /health, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report und /simulate.
+# Startpunkt der API mit /health, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
 import asyncio
 import json
 
 from fastapi import FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 
 from app import db, services, simulation
@@ -12,7 +13,8 @@ from app.region import in_land
 from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
-from app.schema import SimulateRequest
+from app.report import summary
+from app.schema import SimulateRequest, SummaryRequest
 
 load_dotenv()
 
@@ -135,3 +137,15 @@ async def simulate(body: SimulateRequest, request: Request):
     except Exception as e:
         print('Simulation fehlgeschlagen -', type(e).__name__, e)
         return {'state': 'unavailable'}
+
+
+@app.post('/summary')
+def ai_summary(body: SummaryRequest, request: Request):
+    forwarded = request.headers.get('x-forwarded-for', '').split(',')[0].strip()
+    if not summary.allow(forwarded or (request.client.host if request.client else 'unknown')):
+        return JSONResponse({'detail': 'Too many requests, please wait a moment.'}, status_code=429)
+    try:
+        return summary.summarize(body)
+    except Exception as e:
+        print('Zusammenfassung fehlgeschlagen -', type(e).__name__, e)
+        return {'text': summary.UNAVAILABLE, 'source': 'fallback', 'estimate': True}

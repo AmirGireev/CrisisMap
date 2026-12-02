@@ -62,6 +62,12 @@ export interface Report {
   estimate: true;
 }
 
+export interface Answer {
+  text: string;
+  source: 'ai' | 'fallback';
+  estimate: true;
+}
+
 export interface HazardModel {
   events: HazardEvent[];
   zones: Zone[];

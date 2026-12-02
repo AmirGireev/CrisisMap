@@ -389,10 +389,10 @@
   .panel {
     top: auto;
     right: 8px;
-    bottom: 8px;
+    bottom: 56px;
     left: 8px;
     width: auto;
-    max-height: 58vh;
+    max-height: 50vh;
   }
 
   .panelClosed {

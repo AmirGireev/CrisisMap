@@ -16,6 +16,8 @@ def fire_clusters(points, eps_km=2.0):
     for pts in groups.values():
         hull = MultiPoint([(p['lon'], p['lat']) for p in pts]).convex_hull.buffer(0.005)
         c = hull.centroid
+        times = [p['ts'] for p in pts if p.get('ts')]
         out.append({'id': f'fire-{c.y:.2f}-{c.x:.2f}', 'hull': hull, 'centroid': c,
-                    'frp': sum(p['severity'] for p in pts)})
+                    'frp': sum(p['severity'] for p in pts), 'hotspots': len(pts),
+                    'first_ts': min(times, default=None), 'last_ts': max(times, default=None)})
     return out
