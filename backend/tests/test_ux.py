@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 
 from app import db, services
 from app.main import app
+from app.models import weather
 from app.routing import places
-from tests.conftest import make_event
+from tests.conftest import Resp, make_event
 
 LAT, LON = 39.8, -8.0
 
@@ -67,3 +68,40 @@ def test_prognose_enthaelt_wind(tmp_db, monkeypatch):
     tmp_db.upsert([make_event('f1', 'fire', LAT, LON, 5)])
     feats = TestClient(app).get('/forecast').json()['features']
     assert feats and all(f['properties']['wind_kmh'] == 12.0 and f['properties']['wind_from'] == 270 for f in feats)
+
+
+@pytest.fixture
+def leeres_raster():
+    weather._grid = None
+    yield
+    weather._grid = None
+
+
+def raster_antwort(n=2):
+    return [{'latitude': 39.0 + i, 'longitude': -8.0, 'current': {'wind_speed_10m': 12.5, 'wind_direction_10m': 370}}
+            for i in range(n)]
+
+
+def test_windraster_wird_gelesen_und_gemerkt(monkeypatch, leeres_raster):
+    aufrufe = []
+
+    def fake(url, params=None, timeout=None):
+        aufrufe.append(params)
+        return Resp(raster_antwort() + [{'latitude': 1, 'current': {}}])
+    monkeypatch.setattr(weather.httpx, 'get', fake)
+    punkte = weather.wind_grid()
+    assert punkte == [{'lat': 39.0, 'lon': -8.0, 'kmh': 12.5, 'from': 10.0},
+                      {'lat': 40.0, 'lon': -8.0, 'kmh': 12.5, 'from': 10.0}]
+    weather.wind_grid()
+    assert len(aufrufe) == 1
+    assert len(aufrufe[0]['latitude'].split(',')) == len(weather.GRID)
+
+
+def test_windraster_endpunkt(monkeypatch, leeres_raster):
+    monkeypatch.setattr(weather.httpx, 'get', lambda *a, **k: Resp(raster_antwort(1)[0]))
+    assert TestClient(app).get('/wind').json() == {'points': [{'lat': 39.0, 'lon': -8.0, 'kmh': 12.5, 'from': 10.0}]}
+
+
+def test_windraster_ausfall_gibt_leere_liste(monkeypatch, leeres_raster):
+    monkeypatch.setattr(weather.httpx, 'get', lambda *a, **k: Resp({}, status=500))
+    assert TestClient(app).get('/wind').json() == {'points': []}

@@ -57,6 +57,15 @@ export function windText(kmh: number, from: number): string {
 }
 
 export type WindInfo = { kmh: number; from: number };
+export type WindSource = WindInfo & { lon: number; lat: number };
+
+export const REPLAY_HOURS = 48;
+
+// Beschriftung des Zeitreglers: der Stand zu einem früheren Zeitpunkt, nicht ein Zeitraum
+export function replayLabel(hoursAgo: number, now: number): string {
+  if (hoursAgo <= 0) return 'Showing the situation now';
+  return `Showing the situation at ${clockTime(now - hoursAgo * 3_600_000)} (${Math.round(hoursAgo)} h ago)`;
+}
 
 export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;
   valid_until: string; near: { name: string; km: number } | null; place: string };
@@ -109,13 +118,13 @@ export type Place = { name: string; lon: number; lat: number; status_now: string
   latest_departure_h: number | null; leave_by: string | null };
 
 export type Toggles = {
-  fire: boolean; quake: boolean; storm: boolean; group: boolean;
-  forecast: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
+  fire: boolean; quake: boolean; storm: boolean; group: boolean; replay: boolean;
+  forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
 };
 // Live-Ereignisse und Gruppieren sind an, alle Zusatz-Ebenen aus (die Warnung läuft immer automatisch)
 export const DEFAULT_ON: Toggles = {
-  fire: true, quake: true, storm: true, group: true,
-  forecast: false, escape: false, warn: false, protectedAreas: false,
+  fire: true, quake: true, storm: true, group: true, replay: false,
+  forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
 };
 
 // key ist zugleich der Schalter und der Name des Symbols

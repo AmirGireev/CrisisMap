@@ -1,18 +1,25 @@
-// Lädt die Liberty-Karte von OpenFreeMap und färbt sie kontrastreich ("Vivid") um, die Formen bleiben gleich.
+// Lädt die Liberty-Karte von OpenFreeMap und färbt sie kontrastreich ("Poster") um, die Formen bleiben gleich.
 import type { StyleSpecification } from 'maplibre-gl';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
-type Layer = { id: string; type: string; 'source-layer'?: string; layout?: Record<string, unknown>;
-  paint?: Record<string, unknown> };
+// Das Meer außerhalb Portugals ist etwas dunkler als das Wasser in Portugal (Flüsse, Seen, Küste)
+export const OUTSIDE_WATER = '#0d5aa7';
+
+// Linie rund um Portugal: Küste und Landgrenze
+const OUTLINE = '#1c2b33';
+const IS_PORTUGAL = ['any', ['==', ['get', 'adm0_l'], 'PRT'], ['==', ['get', 'adm0_r'], 'PRT']];
+
+type Layer = { id: string; type: string; source?: string; 'source-layer'?: string; filter?: unknown;
+  layout?: Record<string, unknown>; paint?: Record<string, unknown> };
 type Road = 'motorway' | 'trunk' | 'sec' | 'minor' | 'link';
 
 const T = {
-  bg: '#fdfdfb', water: '#2f9bff', waterway: '#2f9bff', wood: '#5fcf6a', grass: '#9ce08a', park: '#7fd882',
-  parkLine: '#5fc06a', sand: '#fbe9a8', res: '#e0dbd1', soft: '#f1efe9', building: '#d2ccc0', boundary: '#8a8a8a',
-  label: '#1a1a1a', halo: '#ffffff', rail: '#b0b0b0',
-  fill: { motorway: '#ff7a45', trunk: '#ffa94d', sec: '#ffd966', minor: '#ffffff', link: '#ffd966' },
-  casing: { motorway: '#b5502b', trunk: '#b77a2a', sec: '#b59a3a', minor: '#a8a8a8', link: '#b77a2a' },
+  bg: '#ffffff', water: '#2196f3', waterway: '#2196f3', wood: '#43a047', grass: '#a5d6a7', park: '#66bb6a',
+  parkLine: '#2e7d32', sand: '#fff3a0', res: '#d7dbe0', soft: '#eceff1', building: '#bfc5cc', boundary: '#455a64',
+  label: '#0b0f12', halo: '#ffffff', rail: '#78909c',
+  fill: { motorway: '#ffb300', trunk: '#ffd54f', sec: '#ffffff', minor: '#ffffff', link: '#ffd54f' },
+  casing: { motorway: '#212529', trunk: '#343a40', sec: '#495057', minor: '#868e96', link: '#343a40' },
 };
 
 const ROAD_WIDTH = 0.8;
@@ -40,10 +47,18 @@ function recolor(layers: Layer[]) {
     else if (id === 'landcover_sand' || id === 'landcover_ice') paint['fill-color'] = T.sand;
     else if (/^landuse_(pitch|track)$/.test(id)) paint['fill-color'] = T.grass;
     else if (/^landuse_(cemetery|hospital|school)$/.test(id) || id === 'aeroway_fill') paint['fill-color'] = T.soft;
-    else if (id === 'water') paint['fill-color'] = T.water;
+    else if (id === 'water') paint['fill-color'] = ['match', ['get', 'class'], 'ocean', OUTSIDE_WATER, T.water];
     else if (/^waterway/.test(id) && l.type === 'line') paint['line-color'] = T.waterway;
     else if (id === 'building') paint['fill-color'] = T.building;
-    else if (/^boundary/.test(id) && l.type === 'line') paint['line-color'] = T.boundary;
+    else if (id === 'boundary_2') {
+      // Grenzen anderer Länder sind kaum zu sehen, die Linie um Portugal kommt als eigene Ebene dazu
+      l.filter = ['all', l.filter, ['!', IS_PORTUGAL]];
+      paint['line-color'] = T.boundary;
+      paint['line-opacity'] = 0.16;
+    } else if (/^boundary/.test(id) && l.type === 'line') {
+      paint['line-color'] = T.boundary;
+      paint['line-opacity'] = 0.22;
+    }
     else if (l.type === 'line' && /rail/.test(id)) paint['line-color'] = T.rail;
     else if (l.type === 'line' && l['source-layer'] === 'transportation'
       && /^(road|bridge|tunnel)_/.test(id) && !/path|pedestrian|rail/.test(id)) {
@@ -63,6 +78,22 @@ function recolor(layers: Layer[]) {
   }
 }
 
+// Küstenlinie (unter der Abdeckung, so nur in Portugal sichtbar) und Landgrenze (über der Abdeckung)
+function addOutline(layers: Layer[]) {
+  const width = ['interpolate', ['linear'], ['zoom'], 3, 1.2, 8, 1.8, 12, 2.6];
+  const coast: Layer = { id: 'coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water',
+    filter: ['==', ['get', 'class'], 'ocean'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': OUTLINE, 'line-width': width } };
+  const border = layers.find((l) => l.id === 'boundary_2');
+  const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
+  if (!border || firstSymbol < 0) return;
+  const own: Layer = { ...border, id: 'boundary_pt', filter: ['all', ['==', ['get', 'admin_level'], 2],
+    ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1], IS_PORTUGAL],
+  paint: { 'line-color': OUTLINE, 'line-width': width } };
+  layers.splice(layers.indexOf(border) + 1, 0, own);
+  layers.splice(firstSymbol, 0, coast);
+}
+
 // Bei einem Fehler gilt die normale Liberty-Karte
 export async function loadMapStyle(): Promise<StyleSpecification | string> {
   try {
@@ -70,6 +101,7 @@ export async function loadMapStyle(): Promise<StyleSpecification | string> {
     if (!res.ok) throw new Error(String(res.status));
     const style = await res.json();
     recolor(style.layers as Layer[]);
+    addOutline(style.layers as Layer[]);
     return style as StyleSpecification;
   } catch {
     return STYLE_URL;

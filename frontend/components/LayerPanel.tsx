@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
-  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, ROUTE_COLOR, clockTime, timeAgo,
+  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, clockTime, timeAgo,
   uniqueAlerts, windText, type EventGroup, type ProtectedInfo, type Toggles, type WindInfo,
 } from './mapConfig';
 
@@ -20,6 +20,11 @@ type Props = {
   wind: WindInfo | null;
   playing: boolean;
   setPlaying: (p: boolean) => void;
+  replayStep: number;
+  setReplayStep: (s: number) => void;
+  replayPlaying: boolean;
+  setReplayPlaying: (p: boolean) => void;
+  replayText: string;
   groups: EventGroup[];
   onPickEvent: (g: EventGroup) => void;
   protectedInfo: ProtectedInfo | null;
@@ -104,7 +109,6 @@ export default function LayerPanel(p: Props) {
               icon={<Icon name={t.key} />}
               onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0} />
           ))}
-          <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
           <EventList groups={p.groups} on={on} now={p.now} onPick={p.onPickEvent} />
         </div>
 
@@ -153,16 +157,8 @@ export default function LayerPanel(p: Props) {
             </div>
           )}
 
-          <Row label="Escape route (click on the map)" icon={<Icon name="route" />} checked={on.escape} onChange={(v) => set('escape', v)} />
-          {on.escape && (
-            <div className={styles.sub}>
-              <span className={styles.chip}>
-                <span className={styles.swatch} style={{ background: ROUTE_COLOR, width: 18, height: 4, borderRadius: 2 }} />
-                Route that stays ahead of the fire
-              </span>
-              <div className={styles.note}>Click anywhere in Portugal to find a way out of the fire zones.</div>
-            </div>
-          )}
+          <Row label="Escape route (click on the map)" icon={<Icon name="route" />} checked={on.escape}
+            onChange={(v) => set('escape', v)} />
 
           <Row label="Village warnings" icon={<Icon name="house" />} checked={on.warn} onChange={(v) => set('warn', v)} />
           {on.warn && (
@@ -181,7 +177,28 @@ export default function LayerPanel(p: Props) {
         </div>
 
         <div className={styles.section}>
-          <div className={styles.sectionTitle}>Protected areas</div>
+          <div className={styles.sectionTitle}>More options</div>
+          <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
+          <Row label="Fire replay" icon={<Icon name="history" />} checked={on.replay}
+            onChange={(v) => set('replay', v)} />
+          {on.replay && (
+            <div className={styles.sub}>
+              <div className={styles.timeline}>
+                <button className={styles.play} onClick={() => {
+                  if (p.replayStep >= REPLAY_HOURS) p.setReplayStep(0);
+                  p.setReplayPlaying(!p.replayPlaying);
+                }} aria-label={p.replayPlaying ? 'Pause replay' : 'Play replay'}>
+                  <Icon name={p.replayPlaying ? 'pause' : 'play'} size={14} />
+                </button>
+                <input className={styles.slider} type="range" min={0} max={REPLAY_HOURS} step={0.5}
+                  value={p.replayStep} aria-label="Replay time"
+                  onChange={(e) => { p.setReplayPlaying(false); p.setReplayStep(Number(e.target.value)); }} />
+              </div>
+              <div className={styles.note}>{p.replayText}</div>
+            </div>
+          )}
+          <Row label="Wind flow in all areas" icon={<Icon name="wind" />} checked={on.wind}
+            onChange={(v) => set('wind', v)} />
           <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} icon={<Icon name="shield" />}
             checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)}
             badge={hits.length > 0 ? hits.length : undefined} alert />

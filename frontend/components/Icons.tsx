@@ -8,6 +8,8 @@ const PATHS: Record<string, string> = {
   route: 'M5 19c0-6 4-4 7-7s2-6 7-6m-3-3 3 3-3 3',
   house: 'M4 11l8-7 8 7M6 10v10h12V10',
   play: 'M8 5v14l11-7z',
+  wind: 'M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   pause: 'M9 5v14M15 5v14',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
 };

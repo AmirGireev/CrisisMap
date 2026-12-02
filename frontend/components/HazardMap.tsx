@@ -8,11 +8,14 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import LayerPanel from './LayerPanel';
 import MapCards from './MapCards';
 import StatusBar from './StatusBar';
-import { loadMapStyle } from './mapTheme';
+import WindFlow from './WindFlow';
+import { centroid, withExtras } from './zoneShapes';
+import { OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
-  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, ROUTE_COLOR, STALE_MIN,
-  alertText, expiresIn, fc, fullTime, groupEvents, leaveText, timeAgo, uniqueAlerts,
+  API, AREA, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
+  STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type Toggles,
+  type WindSource,
 } from './mapConfig';
 import type { ProtectedAlert } from '../lib/hazardModel';
 
@@ -30,6 +33,8 @@ const IS_LINE = ['==', ['geometry-type'], 'LineString'];
 const IS_POINT = ['==', ['geometry-type'], 'Point'];
 const IS_END = ['has', 'end'];
 const HIDDEN = { visibility: 'none' } as const;
+
+type FireFeature = { properties: { ageH: number } };
 
 const evId = (t: EventLayerType, suffix: string) => `ev-${t.id}-${suffix}`;
 const visibility = (show: boolean) => (show ? 'visible' : 'none');
@@ -142,17 +147,14 @@ function limitCamera(map: MapLibreMap) {
   map.on('resize', limitZoom);
 }
 
-// Alles außer Portugal wird in Wasserfarbe überdeckt, unter den Beschriftungen, die nur für Orte in Portugal gelten
+// Alles außer Portugal wird in etwas dunklerem Wasserblau überdeckt, unter den Beschriftungen, die nur für Orte in Portugal gelten
 function addMask(map: MapLibreMap) {
   const layers = map.getStyle().layers;
   const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
   const firstId = layers[firstSymbol].id;
-  layers.slice(firstSymbol).filter((l) => l.type !== 'symbol')
-    .forEach((l) => map.moveLayer(l.id, firstId));
   map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
   map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
-    'fill-color': map.getPaintProperty('water', 'fill-color') ?? '#9db9fa',
-    'fill-opacity': 1 } }, firstId);
+    'fill-color': OUTSIDE_WATER, 'fill-opacity': 1 } }, firstId);
   const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
   setVisible(map, labels, false);
   fetch('/portugal-area.geojson').then((r) => r.json()).then((area) => {
@@ -182,20 +184,49 @@ function addHatchImage(map: MapLibreMap) {
   map.addImage('protected-hatch', g.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
 }
 
+// Kleiner weißer Pfeil, der entlang der Route in Fahrtrichtung zeigt
+function addArrowImage(map: MapLibreMap) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 28;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#1b5e2c';
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(5, 6);
+  g.lineTo(22, 14);
+  g.lineTo(5, 22);
+  g.lineTo(10, 14);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  map.addImage('route-arrow', g.getImageData(0, 0, 28, 28), { pixelRatio: 2 });
+}
+
 function addOverlayLayers(map: MapLibreMap) {
   addHatchImage(map);
+  addArrowImage(map);
   map.addSource('protected', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected', layout: HIDDEN,
     paint: { 'fill-pattern': 'protected-hatch' } });
   map.addLayer({ id: 'protected-line', type: 'line', source: 'protected', layout: HIDDEN,
     paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 } });
 
-  // Prognose: helle mögliche Zone unten, kräftigere wahrscheinliche Zone darüber
+  // Prognose: helle mögliche Zone unten, darüber der Kern mit weichem Verlauf nach innen, dazu Umrisse je Zeitpunkt
   map.addSource('zones', { type: 'geojson', data: fc([]) });
-  map.addLayer({ id: 'zones-possible', type: 'fill', source: 'zones', layout: HIDDEN,
-    paint: { 'fill-color': '#fa5252', 'fill-opacity': 0.2 } });
-  map.addLayer({ id: 'zones-core', type: 'fill', source: 'zones', layout: HIDDEN,
-    paint: { 'fill-color': '#e03131', 'fill-opacity': 0.3 } });
+  map.addSource('zone-outlines', { type: 'geojson', data: fc([]) });
+  for (const [id, color, opacity] of [['zones-possible', '#fa5252', 0.16], ['zones-core', '#e03131', 0.24],
+    ['zones-core1', '#e03131', 0.12], ['zones-core2', '#c92a2a', 0.14]] as const) {
+    map.addLayer({ id, type: 'fill', source: 'zones', layout: HIDDEN,
+      paint: { 'fill-color': color, 'fill-opacity': opacity } });
+  }
+  map.addLayer({ id: 'zone-outline', type: 'line', source: 'zone-outlines', layout: HIDDEN,
+    paint: { 'line-color': '#d6336c', 'line-width': 1.4, 'line-opacity': 0.85, 'line-dasharray': [3, 2] } });
+  map.addLayer({ id: 'zone-labels', type: 'symbol', source: 'zone-outlines',
+    layout: { ...HIDDEN, 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': ['get', 'label'],
+      'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-letter-spacing': 0.04 } as never,
+    paint: { 'text-color': '#b02a52', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
 
   const roundLine = { 'line-cap': 'round', 'line-join': 'round' } as const;
   map.addSource('route', { type: 'geojson', data: fc([]) });
@@ -203,6 +234,11 @@ function addOverlayLayers(map: MapLibreMap) {
     layout: roundLine, paint: { 'line-color': '#fff', 'line-width': 9 } });
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: IS_LINE as never,
     layout: roundLine, paint: { 'line-color': ROUTE_COLOR, 'line-width': 5 } });
+  map.addLayer({ id: 'route-dash', type: 'line', source: 'route', filter: IS_LINE as never,
+    layout: { 'line-cap': 'butt' }, paint: { 'line-color': '#d3f9d8', 'line-width': 2, 'line-dasharray': [0, 4, 3] } });
+  map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', filter: IS_LINE as never,
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'route-arrow', 'icon-size': 0.7,
+      'icon-allow-overlap': true } });
   map.addLayer({ id: 'route-start', type: 'circle', source: 'route',
     filter: ['all', IS_POINT, ['!', IS_END]] as never,
     paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff',
@@ -278,13 +314,44 @@ function startPulse(map: MapLibreMap): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
+// Die Striche auf der Route laufen in Fahrtrichtung, solange es eine Route gibt (aus bei "reduzierte Bewegung")
+function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    map.setLayoutProperty('route-dash', 'visibility', 'none');
+    return () => {};
+  }
+  const steps = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+    [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+  let raf = 0;
+  let last = -1;
+  const tick = (now: number) => {
+    raf = requestAnimationFrame(tick);
+    const i = Math.floor(now / 70) % steps.length;
+    if (i === last || !hasRoute()) return;
+    last = i;
+    map.setPaintProperty('route-dash', 'line-dasharray', steps[i]);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(raf);
+}
+
+// Brände zeigen, beim Zeitregler nur die bis dahin erkannten
+function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
+  const t = EVENT_TYPES[0];
+  const shown = hoursAgo > 0 ? feats.filter((f) => f.properties.ageH >= hoursAgo) : feats;
+  setSourceData(map, evId(t, 'grp'), fc(shown));
+  setSourceData(map, evId(t, 'raw'), fc(shown));
+}
+
 // Ereignisse laden, Alter (life, 0 bis 1) ergänzen, Anzahl je Art und die Liste für das Panel zurückgeben
-async function loadEvents(map: MapLibreMap): Promise<{ counts: Record<string, number>; items: EventItem[] }> {
+async function loadEvents(map: MapLibreMap, replayAgo: number):
+  Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[] }> {
   const res = await fetch(`${API}/events`);
   if (!res.ok) throw new Error(String(res.status));
   const data = await res.json();
   const counts: Record<string, number> = {};
   const items: EventItem[] = [];
+  let fires: FireFeature[] = [];
   const nowMs = Date.now();
   for (const t of EVENT_TYPES) {
     const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
@@ -292,15 +359,21 @@ async function loadEvents(map: MapLibreMap): Promise<{ counts: Record<string, nu
     for (const f of feats) {
       const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
       f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
+      f.properties.ageH = (nowMs - a) / 3_600_000;
       const p = f.properties;
       items.push({ id: p.id, type: p.type, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
         severity: Number(p.severity), ts: p.ts, valid_until: p.valid_until, near: p.near ?? null,
         place: [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '' });
     }
+    if (t === EVENT_TYPES[0]) {
+      fires = feats;
+      showFires(map, feats, replayAgo);
+      continue;
+    }
     setSourceData(map, evId(t, 'grp'), fc(feats));
     setSourceData(map, evId(t, 'raw'), fc(feats));
   }
-  return { counts, items };
+  return { counts, items, fires };
 }
 
 export default function HazardMap() {
@@ -321,15 +394,30 @@ export default function HazardMap() {
   const [protectedInfo, setProtectedInfo] = useState<ProtectedInfo | null>(null);
   const [route, setRoute] = useState<RouteInfo | null>(null);
   const [emptyDismissed, setEmptyDismissed] = useState(false);
+  const [mapObj, setMapObj] = useState<MapLibreMap | null>(null);
+  const [windSources, setWindSources] = useState<WindSource[]>([]);
+  const [windGrid, setWindGrid] = useState<WindSource[]>([]);
+  const [replayStep, setReplayStep] = useState(REPLAY_HOURS);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const fireFeats = useRef<FireFeature[]>([]);
+  const replayRef = useRef(0);
+  const routeOk = useRef(false);
+  const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const actions = useRef({ showForecast: () => {} });
   const set = (key: keyof Toggles, value: boolean) => {
     setOn((s) => ({ ...s, [key]: value }));
     if (key === 'escape' && !value) setRoute(null);
     if (key === 'forecast' && !value) setPlaying(false);
+    if (key === 'replay' && !value) {
+      setReplayPlaying(false);
+      setReplayStep(REPLAY_HOURS);
+    }
   };
 
   useEffect(() => {
     actions.current.showForecast = () => { set('forecast', true); setHourIdx(0); };
+    replayRef.current = replayAgo;
+    routeOk.current = route?.state === 'ok';
   });
   const escapeRef = useRef(false);
   const escapeToken = useRef(0);
@@ -355,6 +443,7 @@ export default function HazardMap() {
       let timer: ReturnType<typeof setInterval>;
       let alive = true;
       let stopPulse = () => {};
+      let stopFlow = () => {};
       limitCamera(map);
 
       map.on('load', () => {
@@ -365,15 +454,18 @@ export default function HazardMap() {
         // Live-Ereignisse zuletzt, damit sie ganz oben liegen
         for (const t of EVENT_TYPES) addEventLayers(map, t);
         setReady(true);
+        setMapObj(map);
         stopPulse = startPulse(map);
+        stopFlow = startRouteFlow(map, () => routeOk.current);
 
         const load = async () => {
           try {
             const [loaded, status] = await Promise.all([
-              loadEvents(map), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
+              loadEvents(map, replayRef.current), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
             if (!alive) return;
             setCounts(loaded.counts);
             setEvents(loaded.items);
+            fireFeats.current = loaded.fires;
             setLastCheck(status?.last_ingest ?? null);
             setNow(Date.now());
             setReachable(true);
@@ -442,7 +534,7 @@ export default function HazardMap() {
         map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
       }
-      stop = () => { alive = false; clearInterval(timer); stopPulse(); mapRef.current = null; map.remove(); };
+      stop = () => { alive = false; clearInterval(timer); stopPulse(); stopFlow(); mapRef.current = null; map.remove(); };
     });
     return () => { off = true; stop?.(); };
   }, []);
@@ -461,7 +553,8 @@ export default function HazardMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    setVisible(map, ['zones-possible', 'zones-core'], on.forecast);
+    setVisible(map, ['zones-possible', 'zones-core', 'zones-core1', 'zones-core2', 'zone-outline', 'zone-labels'],
+      on.forecast);
     setVisible(map, ['places'], on.warn);
     setVisible(map, ['protected-fill', 'protected-line'], on.protectedAreas);
   }, [ready, on]);
@@ -470,7 +563,8 @@ export default function HazardMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    for (const [id, band] of [['zones-possible', 'possible'], ['zones-core', 'core']]) {
+    for (const [id, band] of [['zones-possible', 'possible'], ['zones-core', 'core'], ['zones-core1', 'core1'],
+      ['zones-core2', 'core2']]) {
       map.setFilter(id, ['all', ['==', ['get', 'hours'], HOURS[hourIdx]], ['==', ['get', 'band'], band]]);
     }
   }, [ready, hourIdx]);
@@ -486,7 +580,16 @@ export default function HazardMap() {
           fetch(`${API}/forecast`), fetch(`${API}/protected-alerts`)]);
         if (!zonesRes.ok) throw new Error(String(zonesRes.status));
         const zones = await zonesRes.json();
-        setSourceData(map, 'zones', zones);
+        const shaped = withExtras(zones);
+        setSourceData(map, 'zones', fc(shaped.zones.features));
+        setSourceData(map, 'zone-outlines', fc(shaped.outlines.features));
+        setWindSources(zones.features
+          .filter((f: { properties: { band: string; hours: number; wind_kmh?: number } }) =>
+            f.properties.band === 'possible' && f.properties.hours === 0 && f.properties.wind_kmh != null)
+          .map((f: { geometry: Parameters<typeof centroid>[0]; properties: { wind_kmh: number; wind_from: number } }) => {
+            const [lon, lat] = centroid(f.geometry);
+            return { lon, lat, kmh: f.properties.wind_kmh, from: f.properties.wind_from };
+          }));
         setZoneWind(zones.features
           .filter((f: { properties: { band: string; wind_kmh?: number } }) => f.properties.band === 'possible'
             && f.properties.wind_kmh != null)
@@ -507,6 +610,36 @@ export default function HazardMap() {
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
   }, [ready]);
+
+  // Wind über ganz Portugal, nur solange "Wind flow in all areas" an ist
+  useEffect(() => {
+    if (!on.wind) return;
+    let alive = true;
+    const load = () => fetch(`${API}/wind`).then((r) => r.json()).then((j) => {
+      if (alive) setWindGrid(j.points ?? []);
+    }).catch(() => {});
+    load();
+    const t = setInterval(load, 900_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [on.wind]);
+
+  // Zeitregler: nur die bis dahin erkannten Brände zeigen, Abspielen läuft von früher bis jetzt
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready) showFires(map, fireFeats.current, replayAgo);
+  }, [ready, replayAgo]);
+
+  useEffect(() => {
+    if (!replayPlaying) return;
+    const t = setInterval(() => setReplayStep((s) => {
+      if (s >= REPLAY_HOURS) {
+        setReplayPlaying(false);
+        return REPLAY_HOURS;
+      }
+      return Math.min(s + 0.4, REPLAY_HOURS);
+    }), 90);
+    return () => clearInterval(t);
+  }, [replayPlaying]);
 
   // Abspielen der Prognose: alle paar Sekunden zum nächsten Zeitpunkt
   useEffect(() => {
@@ -592,12 +725,15 @@ export default function HazardMap() {
       <div ref={ref} style={{ width: '100%', height: '100%' }} />
       <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
         alert={alertSummary(alerts)} />
+      <WindFlow map={mapObj} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
         lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
         route={route} onClearRoute={clearRoute} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
-        playing={playing} setPlaying={setPlaying} groups={groupEvents(events)} onPickEvent={flyToEvent}
+        playing={playing} setPlaying={setPlaying}
+        replayStep={replayStep} setReplayStep={setReplayStep} replayPlaying={replayPlaying}
+        setReplayPlaying={setReplayPlaying} replayText={replayLabel(replayAgo, now)} groups={groupEvents(events)} onPickEvent={flyToEvent}
         protectedInfo={protectedInfo} warnNote={warnNote} lastCheck={lastCheck} now={now}
         open={open} setOpen={setOpen} />
     </div>

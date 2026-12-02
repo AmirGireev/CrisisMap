@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 from app import db, services
 from app.region import in_land
+from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
 
@@ -57,6 +58,16 @@ def _fire_forecast():
 @app.get('/forecast')
 def forecast():
     return services.to_geojson(_fire_forecast())
+
+
+@app.get('/wind')
+def wind():
+    # Wind über ganz Portugal, auch ohne Brände, bei Ausfall eine leere Liste
+    try:
+        return {'points': weather.wind_grid()}
+    except Exception as e:
+        print('Kein Wind-Raster -', type(e).__name__)
+        return {'points': []}
 
 
 @app.get('/protected')
