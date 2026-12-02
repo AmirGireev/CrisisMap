@@ -1,15 +1,18 @@
-# Startpunkt der API mit /health, /events, /forecast, /protected, /protected-alerts, /escape und /warnings.
+# Startpunkt der API mit /health, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report und /simulate.
+import asyncio
 import json
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-from app import db, services
+from app import db, services, simulation
 from app.region import in_land
 from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
+from app.schema import SimulateRequest
 
 load_dotenv()
 
@@ -104,3 +107,31 @@ def escape(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180
 @app.get('/warnings')
 def warnings():
     return precompute.warnings()
+
+
+@app.get('/report')
+def report():
+    try:
+        return simulation.current_report()
+    except Exception as e:
+        print('Lagebericht fehlgeschlagen -', type(e).__name__, e)
+        return {'text': 'The situation report is currently unavailable.', 'source': 'fallback', 'estimate': True}
+
+
+# Die Simulation ist schwer (Straßen laden): nur eine gleichzeitig, und wer schon weggeklickt hat, wird übersprungen
+_sim_lock = asyncio.Lock()
+
+
+@app.post('/simulate')
+async def simulate(body: SimulateRequest, request: Request):
+    speed, turn = simulation.snap(body)
+    try:
+        if body.quick:
+            return await run_in_threadpool(simulation.quick, speed, turn)
+        async with _sim_lock:
+            if await request.is_disconnected():
+                return {'state': 'cancelled'}
+            return await run_in_threadpool(simulation.simulate, speed, turn)
+    except Exception as e:
+        print('Simulation fehlgeschlagen -', type(e).__name__, e)
+        return {'state': 'unavailable'}

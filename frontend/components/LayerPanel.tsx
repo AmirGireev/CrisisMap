@@ -1,14 +1,17 @@
 // Seitenleiste rechts mit allen Ebenen als Schalter, Legende und Hinweisen.
 'use client';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
-  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, clockTime, timeAgo,
-  uniqueAlerts, windText, type EventGroup, type ProtectedInfo, type Toggles, type WindInfo,
+  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
+  clockTime, speedText, timeAgo, turnText, uniqueAlerts, windText,
+  type EventGroup, type ProtectedInfo, type Toggles, type WindInfo,
 } from './mapConfig';
 
 const MAX_LISTED = 6;
+
+type Sim = { speed: number; turn: number };
 
 type Props = {
   on: Toggles;
@@ -16,6 +19,8 @@ type Props = {
   counts: Record<string, number>;
   hourIdx: number;
   setHourIdx: (i: number) => void;
+  sim: Sim;
+  setSim: (speed: number, turn: number) => void;
   forecastNote: string;
   wind: WindInfo | null;
   playing: boolean;
@@ -74,10 +79,42 @@ function EventList({ groups, on, now, onPick }: {
   );
 }
 
+function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: number) => void }) {
+  return (
+    <div className={styles.sub}>
+      <label className={styles.field}>
+        <span>Wind strength: <b>{speedText(sim.speed)}</b></span>
+        <input className={styles.slider} type="range" min={SIM_SPEED.min} max={SIM_SPEED.max} step={SIM_SPEED.step}
+          value={sim.speed} aria-label="Wind strength factor"
+          onChange={(e) => setSim(Number(e.target.value), sim.turn)} />
+      </label>
+      <label className={styles.field}>
+        <span>Wind direction turned: <b>{turnText(sim.turn)}</b></span>
+        <input className={styles.slider} type="range" min={SIM_TURN.min} max={SIM_TURN.max} step={SIM_TURN.step}
+          value={sim.turn} aria-label="Wind direction change in degrees"
+          onChange={(e) => setSim(sim.speed, Number(e.target.value))} />
+      </label>
+      <button className={styles.reset} onClick={() => setSim(SIM_SPEED.start, SIM_TURN.start)}>Reset</button>
+      <div className={styles.chips}>
+        <span className={styles.chip}>
+          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(224,49,49,0.55)' }} />
+          New zone
+        </span>
+        <span className={styles.chip}>
+          <span className={`${styles.swatch} ${styles.swatchSquare}`}
+            style={{ background: 'transparent', border: '2px dashed #ced4da' }} />
+          Current forecast
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
   const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);
   const nowMs = p.now;
+  const [info, setInfo] = useState(false);
 
   if (!p.open) {
     return (
@@ -157,6 +194,13 @@ export default function LayerPanel(p: Props) {
             </div>
           )}
 
+          <Row label="What-if simulation (wind)" icon={<Icon name="sliders" />} checked={on.sim}
+            onChange={(v) => set('sim', v)} />
+          {on.sim && <SimPanel sim={p.sim} setSim={p.setSim} />}
+
+          <Row label="AI situation report" icon={<Icon name="doc" />} checked={on.report}
+            onChange={(v) => set('report', v)} />
+
           <Row label="Escape route (click on the map)" icon={<Icon name="route" />} checked={on.escape}
             onChange={(v) => set('escape', v)} />
 
@@ -206,11 +250,16 @@ export default function LayerPanel(p: Props) {
       </div>
 
       <div className={styles.footer}>
-        <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
-        <div>
-          Estimates only. Not an official warning: follow the fire service and civil protection.
-        </div>
-        <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000.</div>
+        {info && (
+          <div className={styles.info}>
+            <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
+            <div>Estimates only. Not an official warning: follow the fire service and civil protection.</div>
+            <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000. Report text: Google Gemini.</div>
+          </div>
+        )}
+        <button className={styles.infoButton} onClick={() => setInfo(!info)} aria-expanded={info}>
+          {info ? 'Hide info' : 'Info'}
+        </button>
       </div>
     </div>
   );

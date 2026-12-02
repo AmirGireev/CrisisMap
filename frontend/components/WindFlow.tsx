@@ -31,7 +31,7 @@ function spawn(map: MapLibreMap, src: WindSource | null, grid: WindSource[], spr
   let y: number;
   if (src) {
     const o = map.project([src.lon, src.lat]);
-    const radius = 55 * 2 ** Math.max(0, map.getZoom() - 8);
+    const radius = 55 * 2 ** Math.max(0, Math.min(map.getZoom(), 12) - 8);
     const angle = Math.random() * Math.PI * 2;
     const dist = Math.sqrt(Math.random()) * radius;
     x = o.x + Math.cos(angle) * dist;
@@ -82,7 +82,7 @@ export default function WindFlow({ map, fireSources, area }: {
     };
     const step = (dt: number) => {
       clear();
-      const zoomScale = 0.4 + 0.6 * 2 ** Math.max(0, map.getZoom() - 8);
+      const zoomScale = 0.4 + 0.6 * 2 ** Math.max(0, Math.min(map.getZoom(), 12) - 8);
       particles = particles.map((old) => {
         const p = old.life > old.max ? spawn(map, old.src, grid, false) : old;
         p.life += dt;

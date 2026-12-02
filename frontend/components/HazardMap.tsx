@@ -1,4 +1,4 @@
-// Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten und Orts-Warnungen.
+// Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten, Orts-Warnungen, Simulation und Lagebericht.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -13,11 +13,12 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo, uniqueAlerts,
-  type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type Toggles,
-  type WindSource,
+  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo,
+  uniqueAlerts,
+  type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
+  type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
-import type { ProtectedAlert } from '../lib/hazardModel';
+import type { ProtectedAlert, Report } from '../lib/hazardModel';
 
 // Nötig für Next.js: Worker-Datei explizit angeben
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
@@ -239,6 +240,16 @@ function addOverlayLayers(map: MapLibreMap) {
       'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-letter-spacing': 0.04 } as never,
     paint: { 'text-color': '#b02a52', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
 
+  // Simulation: neue Zonen gefüllt, die bisherige Prognose nur als gestrichelter Umriss
+  map.addSource('sim-zones', { type: 'geojson', data: fc([]) });
+  map.addSource('sim-old', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'sim-possible', type: 'fill', source: 'sim-zones', layout: HIDDEN,
+    paint: { 'fill-color': '#fa5252', 'fill-opacity': 0.2 } });
+  map.addLayer({ id: 'sim-core', type: 'fill', source: 'sim-zones', layout: HIDDEN,
+    paint: { 'fill-color': '#e03131', 'fill-opacity': 0.34 } });
+  map.addLayer({ id: 'sim-old', type: 'line', source: 'sim-old', layout: HIDDEN,
+    paint: { 'line-color': '#343a40', 'line-width': 2, 'line-opacity': 0.9, 'line-dasharray': [3, 2] } });
+
   const roundLine = { 'line-cap': 'round', 'line-join': 'round' } as const;
   map.addSource('route', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: IS_LINE as never,
@@ -413,12 +424,27 @@ export default function HazardMap() {
   const fireFeats = useRef<FireFeature[]>([]);
   const replayRef = useRef(0);
   const routeOk = useRef(false);
+  const [simSpeed, setSimSpeed] = useState(SIM_SPEED.start);
+  const [simTurn, setSimTurn] = useState(SIM_TURN.start);
+  const [simResult, setSimResult] = useState<SimResult | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
+  const simActive = on.sim && simResult?.state === 'ok';
   const actions = useRef({ showForecast: () => {} });
   const set = (key: keyof Toggles, value: boolean) => {
     setOn((s) => ({ ...s, [key]: value }));
     if (key === 'escape' && !value) setRoute(null);
-    if (key === 'forecast' && !value) setPlaying(false);
+    if (key === 'forecast' && !value) {
+      setPlaying(false);
+      setOn((s) => ({ ...s, sim: false }));
+      setSimResult(null);
+    }
+    if (key === 'sim') {
+      // Die Simulation braucht den Zeit-Regler der Prognose
+      if (value) setOn((s) => ({ ...s, forecast: true }));
+      setSimResult(null);
+    }
+    if (key === 'report' && !value) setReport(null);
     if (key === 'replay' && !value) {
       setReplayPlaying(false);
       setReplayStep(REPLAY_HOURS);
@@ -444,7 +470,7 @@ export default function HazardMap() {
         style,
         center: [-8.0, 39.6],
         zoom: 6,
-        maxZoom: 12,
+        maxZoom: 14,
         renderWorldCopies: false,
         dragRotate: true,
         maxPitch: 0,
@@ -565,17 +591,18 @@ export default function HazardMap() {
     const map = mapRef.current;
     if (!map || !ready) return;
     setVisible(map, ['zones-possible', 'zones-core', 'zones-core1', 'zones-core2', 'zone-outline', 'zone-labels'],
-      on.forecast);
+      on.forecast && !simActive);
+    setVisible(map, ['sim-possible', 'sim-core', 'sim-old'], simActive);
     setVisible(map, ['places'], on.warn);
     setVisible(map, ['protected-fill', 'protected-line'], on.protectedAreas);
-  }, [ready, on]);
+  }, [ready, on, simActive]);
 
   // Zeitpunkt der Prognose
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     for (const [id, band] of [['zones-possible', 'possible'], ['zones-core', 'core'], ['zones-core1', 'core1'],
-      ['zones-core2', 'core2']]) {
+      ['zones-core2', 'core2'], ['sim-possible', 'possible'], ['sim-core', 'core'], ['sim-old', 'possible']]) {
       map.setFilter(id, ['all', ['==', ['get', 'hours'], HOURS[hourIdx]], ['==', ['get', 'band'], band]]);
     }
   }, [ready, hourIdx]);
@@ -667,14 +694,91 @@ export default function HazardMap() {
     if (!on.escape && map && ready) setSourceData(map, 'route', fc([]));
   }, [ready, on.escape]);
 
-  // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern
+  // Neue Zonen und alter Umriss der Simulation
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    setSourceData(map, 'sim-zones', fc(simResult?.after.zones.features ?? []));
+    setSourceData(map, 'sim-old', fc(simResult?.before.zones.features ?? []));
+  }, [ready, simResult]);
+
+  // Simulation anfragen, erst 400 ms nachdem sich ein Regler zuletzt bewegt hat, ältere Anfragen werden abgebrochen.
+  // Erst kommen die Zonen sofort (quick), danach Orte und Bericht.
   const fireCount = counts.fire ?? 0;
+  useEffect(() => {
+    if (!on.sim) return;
+    const ctrl = new AbortController();
+    const ask = async (quick: boolean) => {
+      const res = await fetch(`${API}/simulate`, { method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ speed_factor: simSpeed, turn_deg: simTurn, quick }) });
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    };
+    const timer = setTimeout(async () => {
+      try {
+        const fast = await ask(true);
+        setSimResult(fast.state === 'ok' ? fast : null);
+        if (fast.state !== 'ok') return;
+        const full = await ask(false);
+        if (full.state === 'ok') setSimResult(full);
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setSimResult(null);
+      }
+    }, 400);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [on.sim, simSpeed, simTurn, fireCount]);
+
+  const changeSim = (speed: number, turn: number) => {
+    setSimSpeed(speed);
+    setSimTurn(turn);
+  };
+
+  // Lagebericht laden, solange er eingeschaltet ist
+  useEffect(() => {
+    if (!on.report) return;
+    let alive = true;
+    const load = () => fetch(`${API}/report`).then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }).then((j) => { if (alive) setReport(j); }).catch(() => {
+      if (alive) setReport({ text: 'The situation report is currently unavailable.', source: 'fallback', estimate: true });
+    });
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [on.report, fireCount]);
+
+  // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern.
+  // Läuft eine Simulation, zeigt die Karte deren Orte.
+  const simWarn = simActive ? simResult.after.warnings : null;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     if (!on.warn) { setSourceData(map, 'places', fc([])); return; }
     let alive = true;
     let t: ReturnType<typeof setTimeout>;
+    const show = (r: WarningsResult, prefix: string) => {
+      if (r.state === 'computing') {
+        setSourceData(map, 'places', fc([]));
+        setWarnNote('Calculating warnings...');
+      } else if (r.state === 'unavailable') {
+        setSourceData(map, 'places', fc([]));
+        setWarnNote('Warnings currently unavailable.');
+      } else if (r.state === 'no_fire') {
+        setWarnNote('No active fire, so no village is at risk.');
+      } else {
+        const list: Place[] = r.places;
+        setSourceData(map, 'places', fc(list.map((p) => ({
+          type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+        const bad = list.filter((p) => p.level === 'red' || p.level === 'orange').length;
+        setWarnNote(`${prefix}${bad} of ${list.length} nearby places may be cut off soon. Click a place for details.`);
+      }
+    };
+    if (simWarn) {
+      show(simWarn, 'What-if: ');
+      return;
+    }
     const load = async () => {
       let next = 60_000;
       try {
@@ -682,22 +786,8 @@ export default function HazardMap() {
         if (!res.ok) throw new Error(String(res.status));
         const r = await res.json();
         if (!alive) return;
-        if (r.state === 'computing') {
-          next = 10_000;
-          setSourceData(map, 'places', fc([]));
-          setWarnNote('Calculating warnings...');
-        } else if (r.state === 'unavailable') {
-          setSourceData(map, 'places', fc([]));
-          setWarnNote('Warnings currently unavailable.');
-        } else if (r.state === 'no_fire') {
-          setWarnNote('No active fire, so no village is at risk.');
-        } else {
-          const list: Place[] = r.places;
-          setSourceData(map, 'places', fc(list.map((p) => ({
-            type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
-          const bad = list.filter((p) => p.level === 'red' || p.level === 'orange').length;
-          setWarnNote(`${bad} of ${list.length} nearby places may be cut off soon. Click a place for details.`);
-        }
+        if (r.state === 'computing') next = 10_000;
+        show(r, '');
       } catch {
         if (alive) setWarnNote('Warnings not available.');
       }
@@ -705,7 +795,7 @@ export default function HazardMap() {
     };
     load();
     return () => { alive = false; clearTimeout(t); };
-  }, [ready, on.warn, fireCount]);
+  }, [ready, on.warn, fireCount, simWarn]);
 
   // Schutzgebiete laden, sobald die Ebene an ist
   useEffect(() => {
@@ -739,8 +829,11 @@ export default function HazardMap() {
       <WindFlow map={mapObj} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
         lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
-        route={route} onClearRoute={clearRoute} />
+        route={route} onClearRoute={clearRoute}
+        report={on.report ? report : null} reportTitle="Situation report"
+        reportLoading={on.report && report === null} onCloseReport={() => set('report', false)} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
+        sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
         playing={playing} setPlaying={setPlaying}
         replayStep={replayStep} setReplayStep={setReplayStep} replayPlaying={replayPlaying}

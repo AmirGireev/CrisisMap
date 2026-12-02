@@ -56,6 +56,12 @@ export interface PlaceWarning {
   estimate: true;
 }
 
+export interface Report {
+  text: string;
+  source: 'ai' | 'fallback';
+  estimate: true;
+}
+
 export interface HazardModel {
   events: HazardEvent[];
   zones: Zone[];

@@ -547,3 +547,48 @@ def test_escape_benutzt_vorberechnete_zonen(tmp_db, monkeypatch):
 def test_warnings_endpunkt_liest_ergebnis(tmp_db):
     tmp_db.save_result('warnings', {'state': 'ok', 'places': []})
     assert TestClient(app).get('/warnings').json() == {'state': 'ok', 'places': []}
+
+
+def test_zonen_zwischenspeicher_aendert_nichts_und_spart_rechnung(monkeypatch):
+    prep, _ = make_prep()
+    zones = zones_east()
+    starts = [(-8.0, LAT), (-7.95, LAT), (-7.9, LAT), (-8.14, LAT), (-8.0, 40.5)]
+    ohne = [graph._route(prep, s, zones) for s in starts]
+    gerechnet = []
+    echt = graph._fire_penalty
+    monkeypatch.setattr(graph, '_fire_penalty', lambda *a: gerechnet.append(1) or echt(*a))
+    with graph.zone_cache():
+        mit = [graph._route(prep, s, zones) for s in starts]
+        mit_nochmal = [graph._route(prep, s, zones) for s in starts]
+    assert mit == ohne and mit_nochmal == ohne
+    assert len(gerechnet) == 1  # alle zehn Routen teilen sich eine Rechnung
+    assert graph._zone_cache == {'on': False, 'entry': None}
+    graph._route(prep, starts[0], zones)
+    assert len(gerechnet) == 2 and graph._zone_cache['entry'] is None
+
+
+def test_zwischenspeicher_unterscheidet_zonen_und_ausschnitte():
+    prep, _ = make_prep()
+    prep2, _ = make_prep(west=False)
+    with graph.zone_cache():
+        a = graph._route(prep, (-8.0, LAT), zones_east())
+        b = graph._route(prep2, (-8.0, LAT), zones_east())
+        c = graph._route(prep, (-8.0, LAT), {0: box(-7.97, 39.78, -7.93, 39.82), 12: box(-8.02, 39.78, -7.70, 39.82)})
+    assert a['state'] == 'ok' and b['state'] == 'dead_end' and c['state'] == 'ok'
+
+
+def test_nur_die_naechsten_ziele_werden_geprueft(monkeypatch):
+    prep, _ = make_prep()
+    normal = graph._route(prep, (-8.0, LAT), zones_east())
+    monkeypatch.setattr(graph, 'MAX_TARGETS', 2)
+    assert graph._route(prep, (-8.0, LAT), zones_east()) == normal
+
+
+def test_ortsliste_wird_auf_die_naechsten_begrenzt(monkeypatch):
+    orte = [{'name': f'O{i}', 'lon': -8.0 + i * 0.01, 'lat': 39.8} for i in range(8)]
+    monkeypatch.setattr(places, 'get_places', lambda: orte)
+    monkeypatch.setattr(places.graph, 'missing_tiles', lambda tiles: [])
+    monkeypatch.setattr(places.graph, 'escape_route', lambda *a, **k: {'state': 'dead_end'})
+    zones = {0: box(-8.0, 39.79, -7.99, 39.81), 12: box(-8.1, 39.7, -7.8, 39.9)}
+    out = places.check_places(zones, max_places=3)
+    assert [p['name'] for p in out['places']] == ['O0', 'O1', 'O2']

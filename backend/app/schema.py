@@ -96,6 +96,18 @@ class PlaceWarning(Strict):
     estimate: Literal[True] = True
 
 
+class Report(Strict):
+    text: str = Field(max_length=1200)
+    source: Literal['ai', 'fallback']
+    estimate: Literal[True] = True
+
+
+class SimulateRequest(Strict):
+    speed_factor: float = Field(ge=0.5, le=3, allow_inf_nan=False)
+    turn_deg: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    quick: bool = False
+
+
 class HazardModel(Strict):
     events: list[Event] = Field(default_factory=list)
     zones: list[Zone] = Field(default_factory=list)

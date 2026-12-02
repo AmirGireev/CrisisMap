@@ -10,16 +10,21 @@ MAX_AGE_MIN = 20  # ältere Ergebnisse gelten als veraltet
 _lock = threading.Lock()
 
 
+def warnings_for(points, zones, now=None, max_places=None):
+    if not points:
+        return {'state': 'no_fire', 'places': []}
+    if not zones:
+        return {'state': 'unavailable', 'places': []}
+    if max_places:
+        return places.check_places(zones, now or db.now(), max_places)
+    return places.check_places(zones, now or db.now())
+
+
 def run():
     # Wird nach jedem Datenabruf aufgerufen
     points = db.list_events('fire')
     zones = services.zones_from(services.build_forecast(points))
-    if not points:
-        warnings = {'state': 'no_fire', 'places': []}
-    elif not zones:
-        warnings = {'state': 'unavailable', 'places': []}
-    else:
-        warnings = places.check_places(zones, db.now())
+    warnings = warnings_for(points, zones)
     db.save_result('zones', {str(h): g.wkb_hex for h, g in zones.items()})
     db.save_result('warnings', warnings)
     return warnings

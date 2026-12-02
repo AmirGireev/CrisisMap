@@ -1,5 +1,5 @@
 // Gemeinsame Konstanten, Typen und Hilfsfunktionen für die Karte und die Seitenleiste.
-import type { ProtectedAlert } from '../lib/hazardModel';
+import type { ProtectedAlert, Report } from '../lib/hazardModel';
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -118,12 +118,40 @@ export type Place = { name: string; lon: number; lat: number; status_now: string
 export type Toggles = {
   fire: boolean; quake: boolean; storm: boolean; group: boolean; replay: boolean;
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
+  sim: boolean; report: boolean;
 };
 // Live-Ereignisse und Gruppieren sind an, alle Zusatz-Ebenen aus (die Warnung läuft immer automatisch)
 export const DEFAULT_ON: Toggles = {
   fire: true, quake: true, storm: true, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
+  sim: false, report: false,
 };
+
+export type WarningsResult = { state: string; places: Place[] };
+export type SimView = { zones: { features: object[] }; alerts: ProtectedAlert[]; warnings: WarningsResult };
+export type SimResult = { state: string; params: { speed_factor: number; turn_deg: number };
+  before: SimView; after: SimView; report: Report | null };
+
+export const SIM_SPEED = { min: 0.5, max: 3, step: 0.1, start: 1 };
+export const SIM_TURN = { min: -180, max: 180, step: 5, start: 0 };
+
+export function speedText(factor: number): string {
+  return factor === 1 ? 'unchanged' : `${factor.toFixed(1)}x ${factor > 1 ? 'stronger' : 'weaker'}`;
+}
+
+export function turnText(deg: number): string {
+  if (deg === 0) return 'unchanged';
+  return `${Math.abs(deg)}° ${deg > 0 ? 'clockwise' : 'counter-clockwise'}`;
+}
+
+export function atRisk(w: WarningsResult | undefined): Place[] {
+  return (w?.places ?? []).filter((p) => p.level === 'red' || p.level === 'orange');
+}
+
+export function reportHint(r: Report): string {
+  return r.source === 'ai' ? 'AI-generated from estimated values'
+    : 'Automatic summary from estimated values (AI not available)';
+}
 
 // key ist zugleich der Schalter und der Name des Symbols
 export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm'; color: string;

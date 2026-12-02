@@ -1,4 +1,5 @@
 # Lädt vorbereitete Straßendateien, schneidet den Ausschnitt um den Brand aus und berechnet Fluchtrouten.
+import contextlib
 import functools
 import json
 import math
@@ -24,6 +25,7 @@ CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
 START_M = 250  # auch Kreuzungen bis so nah am Klick (Meter) kommen als Start in Frage
 START_K = 8
 ACCESS_MS = 10  # m/s vom Klick bis zur Straße
+MAX_TARGETS = 500  # so viele Ziele werden höchstens der Reihe nach geprüft
 NEAR_FIRE_KM = 1.5  # Straßen so nah am aktuellen Feuer sind sehr unbeliebt
 NEAR_FIRE_PEAK = 15.0  # Aufschlag direkt am Feuer, nimmt bis NEAR_FIRE_KM auf 1 ab
 
@@ -192,26 +194,64 @@ def _path(pred, target, n):
     return path[::-1][1:]
 
 
+_zone_cache = {'on': False, 'entry': None}
+
+
+@contextlib.contextmanager
+def zone_cache():
+    # Viele Routen mit denselben Zonen (Orts-Prüfung): die Rechnung pro Kreuzung nur einmal machen
+    _zone_cache['on'] = True
+    try:
+        yield
+    finally:
+        _zone_cache['on'] = False
+        _zone_cache['entry'] = None
+
+
+def _zone_data(prep, zones, closed):
+    # Alles, was nur von Ausschnitt und Zonen abhängt, nicht vom Startpunkt
+    key = tuple(sorted((h, id(g)) for h, g in zones.items()))
+    e = _zone_cache['entry']
+    if e and e['prep'] is prep and e['key'] == key and e['closed'] is closed:
+        return e
+    xs, ys, csr, row = prep['xs'], prep['ys'], prep['csr'], prep['row']
+    inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
+    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg
+    gone = inside[min(zones)].copy()
+    if closed is not None:
+        gone |= shapely.contains_xy(closed, xs, ys)
+    t_hit, mult = _fire_penalty(zones, inside, xs, ys)
+    e = {'prep': prep, 'zones': dict(zones), 'closed': closed, 'key': key, 'inside': inside, 'gone': gone,
+         'gone_edge': gone[row] | gone[csr.indices], 't_hit': t_hit, 'mult': mult,
+         'base': csr.data * ((mult[row] + mult[csr.indices]) / 2)}
+    if _zone_cache['on']:
+        _zone_cache['entry'] = e
+    return e
+
+
 def _route(prep, start, zones, cutoff=None):
-    xs, ys, n, csr = prep['xs'], prep['ys'], prep['n'], prep['csr']
+    xs, ys, n, csr, row = prep['xs'], prep['ys'], prep['n'], prep['csr'], prep['row']
     cutoff = cutoff or CUTOFF
     starts, meters = _starts(prep, start[0], start[1])
     s = int(starts[np.argmin(meters)])
     if meters.min() / 1000 > MAX_SNAP_KM:
         return {'state': 'no_roads'}
     hmin, hmax = min(zones), max(zones)
-    inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
+    z = _zone_data(prep, zones, closures())
+    inside, t_hit, mult, gone = z['inside'], z['t_hit'], z['mult'], z['gone']
     if not inside[hmax][s]:
         return {'state': 'safe'}
-    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg (die Startkreuzungen bleiben)
-    gone = inside[hmin].copy()
-    closed = closures()
-    if closed is not None:
-        gone |= shapely.contains_xy(closed, xs, ys)
-    gone[starts] = False
-    t_hit, mult = _fire_penalty(zones, inside, xs, ys)
-    data = csr.data * ((mult[prep['row']] + mult[csr.indices]) / 2)
-    data[gone[prep['row']] | gone[csr.indices]] = np.inf
+    data = z['base'].copy()
+    data[z['gone_edge']] = np.inf
+    if gone[starts].any():
+        # Die Startkreuzungen bleiben befahrbar, auch wenn sie schon im Brandgebiet liegen
+        gone = gone.copy()
+        gone[starts] = False
+        opened = np.zeros(n, dtype=bool)
+        opened[starts] = True
+        sel = opened[row] | opened[csr.indices]
+        data[sel] = z['base'][sel]
+        data[sel & (gone[row] | gone[csr.indices])] = np.inf
     # Ein gedachter Startpunkt (Knoten n) führt zu den Startkreuzungen, je weiter weg, desto teurer
     access = meters / ACCESS_MS
     graph = csr_matrix((np.concatenate([data, access * mult[starts]]),
@@ -220,7 +260,10 @@ def _route(prep, start, zones, cutoff=None):
     dist, pred = dijkstra(graph, directed=True, indices=n, return_predecessors=True,
                           limit=cutoff * float(mult.max()))
     cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist[:n]))[0]
-    for target in cand[np.argsort(dist[cand], kind='stable')][:500]:
+    if len(cand) > MAX_TARGETS:
+        # Nur die nächsten Ziele brauchen eine Reihenfolge, nicht alle erreichbaren Kreuzungen
+        cand = np.sort(cand[np.argpartition(dist[cand], MAX_TARGETS - 1)[:MAX_TARGETS]])
+    for target in cand[np.argsort(dist[cand], kind='stable')]:
         nodes = _path(pred, target, n)
         real = access[starts == nodes[0]][0] + _real_times(csr, nodes)
         margin = t_hit[nodes] - real

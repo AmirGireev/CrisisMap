@@ -3,6 +3,7 @@ import functools
 import json
 import math
 import os
+import threading
 from datetime import timedelta
 
 import numpy as np
@@ -17,6 +18,7 @@ DEPARTURES = (0, 3, 6)  # Abfahrt jetzt, in 3 und in 6 Stunden
 MAX_PLACES = 30  # Rechenzeit: nur die Orte, die der Zone am nächsten liegen
 MAX_TILES = 60  # bei vielen Bränden nur die größten Bereiche prüfen
 TIGHT_MIN = 30  # weniger Puffer als das heißt "knapp"
+_check_lock = threading.Lock()
 
 
 @functools.lru_cache(maxsize=1)
@@ -117,14 +119,8 @@ def _nearest(sections, first, all_places):
     return chosen
 
 
-def _rate(p, zones, tiles, now):
-    # Bewertet für jede Abfahrtszeit h, als wäre "jetzt" = h
-    by_h = {}
-    for h in DEPARTURES:
-        if h not in zones:
-            continue
-        rel = {k - h: v for k, v in zones.items() if k >= h}
-        by_h[h] = status(graph.escape_route((p['lon'], p['lat']), rel, tiles, PLACE_CUTOFF))
+def _rate(p, by_h, now):
+    # Fasst die Bewertung je Abfahrtszeit h zusammen, als wäre "jetzt" = h
     ok_hours = [h for h, st in by_h.items() if st == 'ok']
     latest = max(ok_hours) if ok_hours else None
     now_status = by_h[min(by_h)]
@@ -133,15 +129,26 @@ def _rate(p, zones, tiles, now):
             'level': level(now_status, latest), 'leave_by': leave_by}
 
 
-def check_places(zones, now=None):
+def check_places(zones, now=None, max_places=None):
     if not zones:
         return {'state': 'no_fire', 'places': []}
     sections = _sections(zones[max(zones)])
     if any(graph.missing_tiles(tiles) for _, tiles in sections) or not get_places():
         return {'state': 'unavailable', 'places': []}
-    chosen = _nearest(sections, zones[min(zones)], get_places())
+    chosen = _nearest(sections, zones[min(zones)], get_places())[:max_places or MAX_PLACES]
     now = now or db.now()
     results = {}
-    for p, i in sorted(chosen, key=lambda c: c[1]):  # pro Ausschnitt, damit der Speicher greift
-        results[_key(p)] = _rate(p, zones, sections[i][1], now)
+    # Nur eine Prüfung gleichzeitig (Speicher). Pro Ausschnitt und Abfahrtszeit gelten für alle Orte dieselben Zonen
+    with _check_lock, graph.zone_cache():
+        for i, (_, tiles) in enumerate(sections):
+            mine = [p for p, j in chosen if j == i]
+            by_h = {_key(p): {} for p in mine}
+            for h in DEPARTURES:
+                if h not in zones:
+                    continue
+                rel = {k - h: v for k, v in zones.items() if k >= h}
+                for p in mine:
+                    by_h[_key(p)][h] = status(graph.escape_route((p['lon'], p['lat']), rel, tiles, PLACE_CUTOFF))
+            for p in mine:
+                results[_key(p)] = _rate(p, by_h[_key(p)], now)
     return {'state': 'ok', 'places': [results[_key(p)] for p, _ in chosen]}
