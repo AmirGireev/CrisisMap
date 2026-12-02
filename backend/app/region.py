@@ -82,8 +82,7 @@ def coast_features():
         return []
     lines = _load(COAST_PATH)
     own_area = _load(OSM_PATH).intersection(box(*SEA_AREA)).buffer(0.003)
-    detail = box(*SEA_AREA).buffer(0.05)
-    far = _load(FAR_PATH).difference(detail).union(lines.difference(own_area))
+    far = _load(FAR_PATH).difference(_load(OSM_PATH).intersection(box(*SEA_AREA)))
     parts = ((1, lines.intersection(own_area)), (0, far))
     return [{'type': 'Feature', 'properties': {'own': own}, 'geometry': mapping(g)} for own, g in parts if not g.is_empty]
 

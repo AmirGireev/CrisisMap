@@ -8,8 +8,9 @@ export const OUTSIDE_WATER = '#0d5aa7';
 
 // Linie rund um Portugal: Küste und Landgrenze
 export const OUTLINE = '#0f1c24';
-// Umrisse anderer Länder: helle, schwache Linien auf der dunklen Abdeckung
+// Umrisse anderer Länder: hell und sehr durchsichtig (Alpha 55 von 255)
 export const FAR_LINE = '#a9cdf5';
+export const FAR_OPACITY = 55 / 255;
 const IS_PORTUGAL = ['any', ['==', ['get', 'adm0_l'], 'PRT'], ['==', ['get', 'adm0_r'], 'PRT']];
 // Ein Teil der Grenze zu Spanien ist in den Kartendaten als umstritten markiert und trägt nur den Namen
 const IS_PT_DISPUTED = ['in', 'Portugal', ['coalesce', ['get', 'disputed_name'], '']];
@@ -58,11 +59,11 @@ function recolor(layers: Layer[]) {
       // Grenzen anderer Länder sind kaum zu sehen, die Linie um Portugal kommt als eigene Ebene dazu
       l.filter = ['all', l.filter, ['!', IS_PORTUGAL]];
       paint['line-color'] = FAR_LINE;
-      paint['line-opacity'] = 0.4;
+      paint['line-opacity'] = FAR_OPACITY;
     } else if (id === 'boundary_disputed') {
       l.filter = ['all', l.filter, ['!', IS_PT_DISPUTED]];
       paint['line-color'] = FAR_LINE;
-      paint['line-opacity'] = 0.4;
+      paint['line-opacity'] = FAR_OPACITY;
     } else if (/^boundary/.test(id) && l.type === 'line') {
       paint['line-color'] = T.boundary;
       paint['line-opacity'] = 0.22;

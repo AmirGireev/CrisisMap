@@ -252,7 +252,7 @@ def _feature(g):
 
 def write():
     dark, coast = shape_sea(load_sea())
-    far = load_far().boundary.intersection(box(*FAR_AREA).buffer(-0.05)).simplify(0.003)
+    far = load_far().boundary.intersection(box(*FAR_AREA).buffer(-0.05)).simplify(0.03)
     for path, g in ((OUT, dark), (OUT_COAST, coast), (OUT_FAR, far)):
         with open(path, 'w', encoding='utf-8') as fh:
             json.dump({'type': 'FeatureCollection', 'features': [_feature(g)]}, fh, separators=(',', ':'))

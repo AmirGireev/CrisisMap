@@ -10,7 +10,7 @@ import MapCards from './MapCards';
 import StatusBar from './StatusBar';
 import WindFlow from './WindFlow';
 import { centroid, withExtras } from './zoneShapes';
-import { FAR_LINE, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
+import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo, uniqueAlerts,
@@ -163,7 +163,7 @@ function addMask(map: MapLibreMap) {
   map.addSource('coast', { type: 'geojson', data: '/portugal-coast.geojson' });
   const line = { 'line-cap': 'round', 'line-join': 'round' } as const;
   map.addLayer({ id: 'coast-far', type: 'line', source: 'coast', filter: ['==', ['get', 'own'], 0], layout: line,
-    paint: { 'line-color': FAR_LINE, 'line-opacity': 0.4, 'line-width': 1 } }, 'boundary_3');
+    paint: { 'line-color': FAR_LINE, 'line-opacity': FAR_OPACITY, 'line-width': 1 } }, 'boundary_3');
   map.addLayer({ id: 'coast-pt', type: 'line', source: 'coast', filter: ['==', ['get', 'own'], 1], layout: line,
     paint: { 'line-color': OUTLINE, 'line-width': OUTLINE_WIDTH as never } }, 'boundary_3');
   const labels = layers.filter((l) => l.type === 'symbol').map((l) => l.id);
