@@ -153,9 +153,9 @@ export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm'; colo
   label: string; short: string };
 
 export const EVENT_TYPES: EventLayerType[] = [
-  { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfire hotspots (satellite)', short: 'Wildfire hotspot' },
+  { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire hotspot' },
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
-  { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storm alerts (GDACS)', short: 'Storm alert' },
+  { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm alert' },
 ];
 
 export const PROTECTED_COLOR = '#1b7a3a';

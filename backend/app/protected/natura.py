@@ -67,6 +67,17 @@ def at(lat, lon, near_km=10):
     return {'inside': [], 'nearest': best}
 
 
+def center(code):
+    # Ein Punkt mitten im Gebiet (Breite, Länge), None wenn es das Gebiet nicht gibt
+    if not has_file():
+        return None
+    for a in load()[0]:
+        if a['code'] == code:
+            p = a['geom'].representative_point()
+            return p.y, p.x
+    return None
+
+
 def alerts(forecast):
     # Pro Brandherd und Gebiet nur der früheste Zeitpunkt, an dem die mögliche Zone das Gebiet berührt
     if not has_file():

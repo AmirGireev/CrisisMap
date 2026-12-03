@@ -25,6 +25,7 @@ import type { ProtectedAlert } from '../lib/hazardModel';
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
 
 type LngLat = { lng: number; lat: number };
+type FocusPoint = { lat: number; lon: number };
 type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
   props: unknown; near: unknown };
 
@@ -336,6 +337,45 @@ function addEventLayers(map: MapLibreMap, t: EventLayerType) {
   map.addLayer({ id: raw, type: 'circle', source: raw, layout: HIDDEN, paint: pointPaint });
 }
 
+const PING_IDS = ['focus-ping-a', 'focus-ping-b'];
+const PING_MS = 7000;
+
+function addPingLayers(map: MapLibreMap) {
+  map.addSource('focus-ping', { type: 'geojson', data: fc([]) });
+  for (const id of PING_IDS) {
+    map.addLayer({ id, type: 'circle', source: 'focus-ping', paint: {
+      'circle-radius': 10, 'circle-color': '#1c7ed6', 'circle-opacity': 0, 'circle-stroke-color': '#1c7ed6',
+      'circle-stroke-width': 3, 'circle-stroke-opacity': 0, 'circle-pitch-alignment': 'map' } });
+  }
+}
+
+// Zwei Ringe wachsen nacheinander um die genannten Orte und verblassen, nach einigen Sekunden ist Schluss
+function startPing(map: MapLibreMap): () => void {
+  const paint = (id: string, radius: number, fade: number) => {
+    map.setPaintProperty(id, 'circle-radius', radius);
+    map.setPaintProperty(id, 'circle-opacity', fade * 0.18);
+    map.setPaintProperty(id, 'circle-stroke-opacity', fade);
+  };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    paint(PING_IDS[0], 22, 0.8);
+    const t = setTimeout(() => paint(PING_IDS[0], 22, 0), PING_MS);
+    return () => clearTimeout(t);
+  }
+  const begin = performance.now();
+  let raf = 0;
+  const tick = (now: number) => {
+    const elapsed = now - begin;
+    PING_IDS.forEach((id, i) => {
+      if (elapsed >= PING_MS) return paint(id, 10, 0);
+      const p = ((elapsed + i * 600) % 1800) / 1800;
+      paint(id, 10 + p * 34, (1 - p) * 0.9);
+    });
+    if (elapsed < PING_MS) raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(raf);
+}
+
 // Sanft pulsierende Ringe um frische Ereignisse (aus bei "reduzierte Bewegung"), liefert die Stopp-Funktion
 function startPulse(map: MapLibreMap): () => void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
@@ -450,6 +490,7 @@ export default function HazardMap() {
   const [simResult, setSimResult] = useState<SimResult | null>(null);
   const [summarySpot, setSummarySpot] = useState<LngLat | null>(null);
   const [summaryPicking, setSummaryPicking] = useState(false);
+  const [focusPoints, setFocusPoints] = useState<FocusPoint[]>([]);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const simActive = on.sim && simResult?.state === 'ok';
   const actions = useRef({ showForecast: () => {} });
@@ -529,6 +570,7 @@ export default function HazardMap() {
         addOverlayLayers(map);
         // Live-Ereignisse zuletzt, damit sie ganz oben liegen
         for (const t of EVENT_TYPES) addEventLayers(map, t);
+        addPingLayers(map);
         setReady(true);
         setMapObj(map);
         stopPulse = startPulse(map);
@@ -740,6 +782,25 @@ export default function HazardMap() {
       geometry: { type: 'Point', coordinates: [summarySpot.lng, summarySpot.lat] } }] : []));
   }, [ready, summarySpot, summaryPicking]);
 
+  // Vom Assistenten genannte Orte: Karte fährt dorthin und die Orte pingen
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    setSourceData(map, 'focus-ping', fc(focusPoints.map((p) => ({ type: 'Feature', properties: {},
+      geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+    if (!focusPoints.length) return;
+    const box = map.getContainer();
+    const dock = document.querySelector('[data-ai-dock]');
+    const covered = dock ? box.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 24 : 0;
+    const lons = focusPoints.map((p) => p.lon);
+    const lats = focusPoints.map((p) => p.lat);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
+      padding: { top: 70, left: Math.min(60, box.clientWidth * 0.1), bottom: Math.min(Math.max(covered, 40), box.clientHeight * 0.75),
+        right: Math.min(390, box.clientWidth * 0.3) },
+      maxZoom: 9.5, duration: 1200 });
+    return startPing(map);
+  }, [ready, focusPoints]);
+
   // Fluchtroute: Klick-Modus und Aufräumen
   useEffect(() => {
     escapeRef.current = on.escape;
@@ -869,7 +930,7 @@ export default function HazardMap() {
       <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
         lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
         route={route} onClearRoute={clearRoute} />
-      <SummaryPanel spot={summarySpot} picking={summaryPicking}
+      <SummaryPanel spot={summarySpot} picking={summaryPicking} onFocus={setFocusPoints}
         onPick={() => setSummaryPicking(!summaryPicking)} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}

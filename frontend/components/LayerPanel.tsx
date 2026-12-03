@@ -6,7 +6,7 @@ import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
   clockTime, speedText, timeAgo, turnText, uniqueAlerts, windText,
-  type EventGroup, type ProtectedInfo, type Toggles, type WindInfo,
+  type EventGroup, type EventLayerType, type ProtectedInfo, type Toggles, type WindInfo,
 } from './mapConfig';
 
 const MAX_LISTED = 6;
@@ -55,12 +55,31 @@ function Row({ label, checked, onChange, icon, color, badge, alert }: {
   );
 }
 
-function EventList({ groups, on, now, onPick }: {
-  groups: EventGroup[]; on: Toggles; now: number; onPick: (g: EventGroup) => void;
+function EventRow({ type, checked, onChange, badge, open, onToggle }: {
+  type: EventLayerType; checked: boolean; onChange: (v: boolean) => void; badge: number; open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className={styles.row}>
+      <button className={styles.rowButton} onClick={onToggle} aria-expanded={open}
+        aria-label={`${type.label}: show or hide the list`}>
+        <span className={styles.icon} style={{ color: type.color }}><Icon name={type.key} /></span>
+        <span className={styles.rowLabel}>{type.label}</span>
+        <span className={styles.badge}>{badge}</span>
+        <span className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}><Icon name="chevron" size={14} /></span>
+      </button>
+      <input className={styles.switch} type="checkbox" checked={checked} aria-label={`Show ${type.label} on the map`}
+        onChange={(e) => onChange(e.target.checked)} />
+    </div>
+  );
+}
+
+function EventList({ groups, type, now, onPick }: {
+  groups: EventGroup[]; type: EventLayerType; now: number; onPick: (g: EventGroup) => void;
 }) {
   const typeOf = (id: string) => EVENT_TYPES.find((t) => t.id === id);
-  const shown = groups.filter((g) => on[typeOf(g.type)?.key ?? 'fire']);
-  if (shown.length === 0) return null;
+  const shown = groups.filter((g) => g.type === type.id);
+  if (shown.length === 0) return <div className={styles.events}><div className={styles.note}>Nothing listed right now.</div></div>;
   return (
     <div className={styles.events}>
       {shown.slice(0, MAX_LISTED).map((g) => (
@@ -115,6 +134,7 @@ export default function LayerPanel(p: Props) {
   const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);
   const nowMs = p.now;
   const [info, setInfo] = useState(false);
+  const [listed, setListed] = useState<string | null>(null);
 
   if (!p.open) {
     return (
@@ -142,11 +162,12 @@ export default function LayerPanel(p: Props) {
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Live events</div>
           {EVENT_TYPES.map((t) => (
-            <Row key={t.id} label={t.label} color={t.color} checked={on[t.key]}
-              icon={<Icon name={t.key} />}
-              onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0} />
+            <div key={t.id}>
+              <EventRow type={t} checked={on[t.key]} onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0}
+                open={listed === t.id} onToggle={() => setListed(listed === t.id ? null : t.id)} />
+              {listed === t.id && <EventList groups={p.groups} type={t} now={p.now} onPick={p.onPickEvent} />}
+            </div>
           ))}
-          <EventList groups={p.groups} on={on} now={p.now} onPick={p.onPickEvent} />
         </div>
 
         <div className={styles.section}>

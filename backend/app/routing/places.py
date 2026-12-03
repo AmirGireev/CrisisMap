@@ -53,6 +53,19 @@ def nearest_place(lat, lon):
     return {'name': names[i], 'km': round(float(km[i]), 1)}
 
 
+def nearby(lat, lon, limit=60):
+    # Die nächsten Orte zuerst, mit Abstand in km (Luftlinie)
+    try:
+        xy, names = _coords(os.path.getmtime(PLACES_FILE))
+    except (OSError, ValueError):
+        return []
+    if not names:
+        return []
+    km = 111.2 * np.hypot((xy[:, 0] - lon) * math.cos(math.radians(lat)), xy[:, 1] - lat)
+    return [{'name': names[i], 'lon': float(xy[i, 0]), 'lat': float(xy[i, 1]), 'km': float(km[i])}
+            for i in np.argsort(km)[:limit]]
+
+
 def get_places():
     # Die Datei wird vom Skript prepare_roads gemacht, die App liest sie nur
     try:

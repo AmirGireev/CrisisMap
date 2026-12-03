@@ -62,10 +62,16 @@ export interface Report {
   estimate: true;
 }
 
+export interface Focus {
+  lat: number;
+  lon: number;
+}
+
 export interface Answer {
   text: string;
   source: 'ai' | 'fallback';
   estimate: true;
+  focus: Focus[];
 }
 
 export interface HazardModel {

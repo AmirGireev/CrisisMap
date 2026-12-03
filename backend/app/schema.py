@@ -102,15 +102,21 @@ class Report(Strict):
     estimate: Literal[True] = True
 
 
+class Focus(Strict):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
 class Answer(Strict):
     text: str = Field(max_length=1200)
     source: Literal['ai', 'fallback']
     estimate: Literal[True] = True
+    focus: list[Focus] = Field(default_factory=list, max_length=30)
 
 
 class SummaryRequest(Strict):
     model_config = ConfigDict(extra='forbid')
-    topic: Literal['overview', 'fires', 'protected', 'villages', 'wind', 'forecast', 'routes', 'quakes',
+    topic: Literal['overview', 'fires', 'protected', 'villages', 'wind', 'forecast', 'escape', 'quakes',
                    'storms', 'data', 'spot']
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)

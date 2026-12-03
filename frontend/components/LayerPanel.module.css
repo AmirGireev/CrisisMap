@@ -94,6 +94,37 @@
   cursor: pointer;
 }
 
+.rowButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid #74c0fc;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.chevron {
+  display: grid;
+  color: #98a2ad;
+  transition: transform 0.2s;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
 .icon {
   flex: none;
   display: grid;
