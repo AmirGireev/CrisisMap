@@ -119,36 +119,7 @@ a {
   font-weight: 400;
 }
 
-.cm-pop-bar {
-  height: 5px;
-  margin: 8px 0 4px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.cm-pop-bar div {
-  height: 100%;
-  border-radius: 3px;
-}
-
 .cm-pop-small {
   color: #98a2ad;
   font-size: 12px;
-}
-
-.cm-pop-btn {
-  margin-top: 10px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: #339af0;
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cm-pop-btn:hover {
-  background: #4dabf7;
 }

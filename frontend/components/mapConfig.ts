@@ -43,11 +43,6 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return ms < 60_000 ? 'just now' : `${span(ms)} ago`;
 }
 
-export function expiresIn(iso: string, now = Date.now()): string {
-  const ms = Date.parse(iso) - now;
-  return ms <= 0 ? 'expired' : span(ms);
-}
-
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
 export function windText(kmh: number, from: number): string {
@@ -71,21 +66,22 @@ export type EventGroup = { key: string; type: string; lon: number; lat: number; 
   newest: string; severity: number; detail?: string; ended?: string };
 
 // Sturm oder Überschwemmung: Art (Winter-/Tropensturm, Flood), wo und wie stark (Windtempo oder Warnstufe), ohne Namen
-export function stormInfo(props: Record<string, unknown>, lat: number, lon: number): { title: string; strength: string } {
+export function stormInfo(props: Record<string, unknown>, lat: number, lon: number):
+  { title: string; kind: string; where: string; strength: string } {
   const kind = typeof props.kind === 'string' ? props.kind : 'Tropical storm';
   const where = typeof props.place === 'string' && props.place
     ? props.place
     : `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`;
   const wind = Number(props.wind_kmh);
   const parts: string[] = [];
-  if (wind > 0) parts.push(`${Math.round(wind)} km/h`);
-  if (typeof props.alert === 'string' && props.alert) parts.push(`${props.alert.toLowerCase()} level`);
-  return { title: `${kind}, ${where}`, strength: parts.join(', ') || 'strength unknown' };
+  if (wind > 0) parts.push(`${Math.round(wind)} km/h wind`);
+  if (typeof props.alert === 'string' && props.alert) parts.push(`${props.alert.toLowerCase()} alert level`);
+  return { title: `${kind}, ${where}`, kind, where, strength: parts.join(', ') || 'strength unknown' };
 }
 
 function eventTitle(e: EventItem): string {
-  if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire hotspot';
-  return e.place || (e.type === 'earthquake' ? 'Earthquake' : e.type === 'flood' ? 'Flood warning' : 'Storm alert');
+  if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire';
+  return e.place || (e.type === 'earthquake' ? 'Earthquake' : e.type === 'flood' ? 'Flood' : 'Storm');
 }
 
 // Satellitenpunkte dicht beieinander (ca. 3 km) sind ein Brand, alles andere bleibt einzeln, neueste zuerst
@@ -166,10 +162,10 @@ export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'fl
   label: string; short: string };
 
 export const EVENT_TYPES: EventLayerType[] = [
-  { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire hotspot' },
+  { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire' },
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
-  { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm alert' },
-  { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood warning' },
+  { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm' },
+  { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood' },
 ];
 
 export const PROTECTED_COLOR = '#1b7a3a';
