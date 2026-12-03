@@ -338,7 +338,7 @@ function addEventLayers(map: MapLibreMap, t: EventLayerType) {
 }
 
 const PING_IDS = ['focus-ping-a', 'focus-ping-b'];
-const PING_MS = 7000;
+const PING_MS = 4000;
 
 function addPingLayers(map: MapLibreMap) {
   map.addSource('focus-ping', { type: 'geojson', data: fc([]) });

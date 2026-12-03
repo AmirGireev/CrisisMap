@@ -69,7 +69,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     pending.current = ctrl;
     setBusy(topic.label);
     setActive(topic.id);
-    setSize((old) => ({ ...old, h: null }));
+    setOpen(false);
     onFocus([]);
     const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, spot: at !== null, ok });
     try {
@@ -111,6 +111,14 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     return () => clearTimeout(timer);
   }, [spot, aiOn, load]);
 
+  const clearResult = useCallback(() => {
+    pending.current?.abort();
+    setBusy(null);
+    setActive(null);
+    setResult(null);
+    onFocus([]);
+  }, [onFocus]);
+
   const switchAi = (value: boolean) => {
     setAiOn(value);
     try {
@@ -118,28 +126,16 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     } catch {
       // ohne Speicher gilt der Schalter nur bis zum Neuladen
     }
-    if (!value) {
-      pending.current?.abort();
-      setBusy(null);
-      onFocus([]);
-    }
+    if (!value) clearResult();
   };
 
-  const clearResult = () => {
-    pending.current?.abort();
-    setBusy(null);
-    setActive(null);
-    setResult(null);
-    onFocus([]);
-  };
 
   // Ist zu wenig Platz, werden erst Nebensachen ausgeblendet (Stufen 1 bis 6), der Text bleibt bis zuletzt
   const fit = useCallback(() => {
     const box = boxRef.current;
     const body = bodyRef.current;
     if (!box || !body) return;
-    const last = box.dataset.result === '1' ? 3 : 6;
-    for (let level = 0; level <= last; level += 1) {
+    for (let level = 0; level <= 6; level += 1) {
       box.dataset.lvl = String(level);
       if (body.scrollHeight <= body.clientHeight + 1) break;
     }
@@ -202,6 +198,20 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     );
   }
 
+  if (!open && aiOn && (busy || result)) {
+    return (
+      <div className={styles.dock} data-ai-dock>
+        <button className={styles.textCard} aria-live="polite" title="Click to open the AI Assistant"
+          onClick={() => { clearResult(); setOpen(true); }}>
+          {busy
+            ? <span className={styles.working}>Writing summary...</span>
+            : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
+          <span className={styles.cardNote}>AI-generated from estimated values. Click to open the AI Assistant.</span>
+        </button>
+      </div>
+    );
+  }
+
   if (!open) {
     return (
       <div className={styles.dock}>
@@ -218,7 +228,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
 
   return (
     <div className={styles.dock} style={vars} data-ai-dock>
-      <div className={styles.box} ref={boxRef} data-result={aiOn && (busy || result) ? '1' : '0'}>
+      <div className={styles.box} ref={boxRef}>
         {EDGES.map((edge) => (
           <div key={edge} className={`${styles.edge} ${styles[`edge_${edge}`]}`} onPointerDown={startResize(edge)}
             aria-hidden="true" />
@@ -239,20 +249,6 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
 
         <div className={styles.body} ref={bodyRef}>
           {!aiOn && <div className={styles.off}>The AI Assistant is switched off. Nothing is sent.</div>}
-
-          {aiOn && (busy || result) && (
-            <div className={styles.result} aria-live="polite">
-              <div className={styles.resultHead}>
-                <span className={styles.resultTitle}>
-                  {busy ?? result?.title}{(busy ? spot : result?.spot) && (busy ?? result?.title) !== SPOT_TOPIC.label ? ' (chosen spot)' : ''}
-                </span>
-                <button className={styles.link} onClick={clearResult}>Dismiss</button>
-              </div>
-              {busy
-                ? <div className={styles.working}>Writing summary...</div>
-                : <div className={result?.ok ? styles.text : styles.error}>{result?.text}</div>}
-            </div>
-          )}
 
           <div className={styles.spotCard}>
             <span className={styles.spotIcon}><Icon name="pin" size={20} /></span>
