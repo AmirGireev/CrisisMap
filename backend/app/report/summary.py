@@ -81,7 +81,8 @@ TASKS = {
               'fastest route is in the facts, add its drive time.',
     'quakes': 'Do not explain the earthquake layer. Say which earthquakes are listed (how many, the strongest, '
               'where, how long ago). If none are listed, say there were none in the last 48 hours.',
-    'storms': 'Do not explain the storm layer. Say which storms are active now. If none is active but recently '
+    'storms': 'Do not explain the storm layer. Say which storms are active now: whether each is a winter storm or '
+              'a tropical storm, where it is and how strong it is. Never give storm names. If none is active but recently '
               'ended ones are listed, say that no storm is active now and which ones ended in the last 48 hours. '
               'If nothing is listed, say so.',
     'data': 'Say where the data comes from, how fresh it is and what its limits are.',

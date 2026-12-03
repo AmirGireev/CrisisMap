@@ -41,10 +41,11 @@ def test_nur_orange_und_rot_wind_und_wellen_im_gebiet():
     assert sorted(e.id for e in out) == ['ipma-sea-PTO', 'ipma-wind-LSB']
     wind = next(e for e in out if e.id == 'ipma-wind-LSB')
     assert wind.type == 'storm' and wind.source == 'IPMA' and wind.severity == 6.0
-    assert (wind.lat, wind.lon) == (38.766, -9.1286) and wind.props['name'] == 'Strong wind, Lisboa'
+    assert (wind.lat, wind.lon) == (38.766, -9.1286) and wind.props['kind'] == 'Winter storm'
+    assert wind.props['place'] == 'Lisboa' and 'name' not in wind.props
     assert wind.props['alert'] == 'Orange'
     sea = next(e for e in out if e.id == 'ipma-sea-PTO')
-    assert sea.severity == 9.0 and sea.props['name'] == 'High waves, Porto'
+    assert sea.severity == 9.0 and sea.props['place'] == 'Porto' and sea.props['alert'] == 'Red'
 
 
 def test_zeitfenster_wird_beachtet():
@@ -65,10 +66,10 @@ def test_ohne_warnungen_leer_und_fehler_werden_gemeldet(monkeypatch):
 
 def test_beendete_warnung_bleibt_als_rueckblick(tmp_db, monkeypatch):
     tmp_db.upsert([make_event('ipma-wind-LSB', 'storm', 38.7, -9.1, 6.0, source='IPMA',
-                              props={'name': 'Strong wind, Lisboa', 'alert': 'Orange'}),
+                              props={'kind': 'Winter storm', 'place': 'Lisboa', 'alert': 'Orange'}),
                    make_event('gdacs-TC-1', 'storm', 36.0, -12.0, 3.0, source='GDACS', props={'name': 'ALPHA'})])
     run_mod.remember_ended_storms({'gdacs-TC-1'}, 'GDACS')
     assert tmp_db.load_result('storm_history')[1] == []
     run_mod.remember_ended_storms(set(), 'IPMA')
     kept = tmp_db.load_result('storm_history')[1]
-    assert [h['id'] for h in kept] == ['ipma-wind-LSB'] and kept[0]['name'] == 'Strong wind, Lisboa'
+    assert [h['id'] for h in kept] == ['ipma-wind-LSB'] and kept[0]['kind'] == 'Winter storm' and kept[0]['place'] == 'Lisboa'
