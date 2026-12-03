@@ -30,7 +30,7 @@ ALL_PER_MIN = 60
 CACHE_SIZE = 64
 CACHE_TTL = 300
 COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
-UNAVAILABLE = 'The AI summary is currently unavailable.'
+UNAVAILABLE = 'The AI assistant is currently unavailable.'
 REJECTED = 'Sorry, I could not produce a reliable summary. Please try again in a moment.'
 
 SYSTEM = (
@@ -393,6 +393,24 @@ def build_facts(topic, spot=None):
     return facts
 
 
+def why(e):
+    # Sagt in einfachen Worten, warum die KI gerade nicht antwortet
+    code = getattr(e, 'code', None)
+    if isinstance(e, RuntimeError) and 'Schlüssel' in str(e):
+        return 'The AI assistant is not set up yet: the Gemini API key is missing on the server.'
+    if code in (400, 401, 403):
+        return 'The AI assistant is not allowed to run: the Gemini API key was rejected.'
+    if code == 404:
+        return 'The AI assistant is not available: the configured Gemini model was not found.'
+    if code == 429:
+        return 'The AI assistant has reached its usage limit. Please try again later.'
+    if code in (500, 502, 503, 504):
+        return 'The AI service is overloaded right now. Please try again in a minute.'
+    if 'timeout' in type(e).__name__.lower():
+        return 'The AI service took too long to answer. Please try again.'
+    return UNAVAILABLE
+
+
 def _generate(system, contents):
     return gemini.call_gemini(system, contents, max_tokens=2048)
 
@@ -414,8 +432,8 @@ def summarize(req):
     try:
         raw = _generate(SYSTEM, _prompt(req.topic, facts_json, spot))
     except Exception as e:
-        print('Gemini nicht erreichbar -', type(e).__name__, str(e)[:200])
-        return Answer(text=UNAVAILABLE, source='fallback').model_dump()
+        print('Gemini nicht erreichbar -', type(e).__name__, str(e)[:400])
+        return Answer(text=why(e), source='fallback').model_dump()
     text = gemini._check_ai(raw, facts_json, force_estimate=False)
     if not text:
         print('Gemini-Antwort verworfen')

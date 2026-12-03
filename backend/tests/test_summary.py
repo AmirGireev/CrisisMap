@@ -273,11 +273,87 @@ def test_gemini_ausfall_gibt_meldung(lage, ki):
     assert summary.summarize(req()) == {'text': summary.UNAVAILABLE, 'source': 'fallback', 'estimate': True}
 
 
+class _Fehler(Exception):
+    def __init__(self, code):
+        self.code = code
+
+
+@pytest.mark.parametrize('fehler, wort', [
+    (RuntimeError('kein Gemini-Schlüssel'), 'key is missing'), (_Fehler(403), 'key was rejected'),
+    (_Fehler(404), 'model was not found'), (_Fehler(429), 'usage limit'), (_Fehler(503), 'overloaded'),
+    (TimeoutError('x'), 'too long'), (ValueError('x'), 'currently unavailable')])
+def test_ausfall_nennt_den_grund(lage, ki, fehler, wort):
+    ki['answer'] = fehler
+    r = summary.summarize(req())
+    assert wort in r['text'] and r['source'] == 'fallback'
+
+
+class _Modelle:
+    # Falscher Gemini-Client: das Hauptmodell schlägt fehl, jedes andere antwortet
+    def __init__(self, calls, fail='haupt'):
+        self.calls, self.fail = calls, fail
+        self.models = self
+
+    def generate_content(self, model, contents, config):
+        self.calls.append(model)
+        if model == self.fail:
+            raise _Fehler(429)
+        return type('R', (), {'text': f'Antwort von {model}.'})()
+
+
+def _kein_ki_stub(monkeypatch, calls, fail='haupt'):
+    monkeypatch.setenv('GEMINI_API_KEY', 'echt-genug')
+    monkeypatch.setenv('GEMINI_MODEL', 'haupt')
+    monkeypatch.setattr('google.genai.Client', lambda *a, **k: _Modelle(calls, fail))
+    monkeypatch.setattr(summary, '_generate', lambda s, c: gemini.call_gemini(s, c))
+
+
+def test_ersatzmodell_springt_bei_fehler_ein(lage, monkeypatch):
+    calls = []
+    _kein_ki_stub(monkeypatch, calls)
+    monkeypatch.setenv('GEMINI_FALLBACK_MODEL', 'ersatz')
+    assert gemini.call_gemini('s', 'c') == 'Antwort von ersatz.' and calls == ['haupt', 'ersatz']
+
+
+def test_ohne_ersatzmodell_bleibt_der_fehler(lage, monkeypatch):
+    calls = []
+    _kein_ki_stub(monkeypatch, calls)
+    monkeypatch.delenv('GEMINI_FALLBACK_MODEL', raising=False)
+    with pytest.raises(_Fehler):
+        gemini.call_gemini('s', 'c')
+    assert calls == ['haupt']
+    assert 'usage limit' in summary.summarize(req())['text']
+
+
+def test_gleiches_ersatzmodell_wird_nicht_wiederholt(lage, monkeypatch):
+    calls = []
+    _kein_ki_stub(monkeypatch, calls)
+    monkeypatch.setenv('GEMINI_FALLBACK_MODEL', 'haupt')
+    with pytest.raises(_Fehler):
+        gemini.call_gemini('s', 'c')
+    assert calls == ['haupt']
+
+
+def test_haupmodell_ok_ersatz_unberuehrt(lage, monkeypatch):
+    calls = []
+    _kein_ki_stub(monkeypatch, calls, fail='nichts')
+    monkeypatch.setenv('GEMINI_FALLBACK_MODEL', 'ersatz')
+    assert gemini.call_gemini('s', 'c') == 'Antwort von haupt.' and calls == ['haupt']
+
+
+def test_zusammenfassung_nutzt_das_ersatzmodell(lage, monkeypatch):
+    calls = []
+    _kein_ki_stub(monkeypatch, calls)
+    monkeypatch.setenv('GEMINI_FALLBACK_MODEL', 'ersatz')
+    r = summary.summarize(req())
+    assert r['source'] == 'ai' and r['text'] == 'Antwort von ersatz.'
+
+
 def test_ohne_schluessel_kein_netz(lage, monkeypatch):
     monkeypatch.delenv('GEMINI_API_KEY', raising=False)
     monkeypatch.setattr(summary, '_generate', lambda s, c: gemini.call_gemini(s, c))
     monkeypatch.setattr('google.genai.Client', lambda *a, **k: pytest.fail('Netz benutzt'))
-    assert summary.summarize(req())['text'] == summary.UNAVAILABLE
+    assert 'key is missing' in summary.summarize(req())['text']
 
 
 @pytest.mark.parametrize('antwort', [

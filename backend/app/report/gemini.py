@@ -186,18 +186,33 @@ def _check_ai(text, facts_json, force_estimate=True):
     return text if len(text) <= MAX_CHARS else None
 
 
+def _ask(client, model, system, contents, max_tokens):
+    from google.genai import types
+    extra = {'thinking_config': types.ThinkingConfig(thinking_budget=0)} if '2.5-flash' in model else {}
+    r = client.models.generate_content(
+        model=model, contents=contents,
+        config=types.GenerateContentConfig(system_instruction=system, temperature=0.2,
+                                           max_output_tokens=max_tokens, **extra))
+    return r.text
+
+
 def call_gemini(system, contents, max_tokens=1024):
+    # Erst das Hauptmodell, bei einem Fehler (z. B. Kontingent leer) das Ersatzmodell aus GEMINI_FALLBACK_MODEL
     key = os.environ.get('GEMINI_API_KEY')
     if not key or key == 'dein_key':
         raise RuntimeError('kein Gemini-Schlüssel')
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
-    r = client.models.generate_content(
-        model=os.environ.get('GEMINI_MODEL') or 'gemini-2.5-flash', contents=contents,
-        config=types.GenerateContentConfig(system_instruction=system, temperature=0.2,
-                                           max_output_tokens=max_tokens))
-    return r.text
+    model = os.environ.get('GEMINI_MODEL') or 'gemini-2.5-flash'
+    fallback = (os.environ.get('GEMINI_FALLBACK_MODEL') or '').strip()
+    try:
+        return _ask(client, model, system, contents, max_tokens)
+    except Exception as e:
+        if not fallback or fallback == model:
+            raise
+        print('Gemini-Hauptmodell fehlgeschlagen -', type(e).__name__, str(e)[:300], '- nehme', fallback)
+        return _ask(client, fallback, system, contents, max_tokens)
 
 
 def _generate(facts_json):

@@ -422,6 +422,7 @@ export default function HazardMap() {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [ready, setReady] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [on, setOn] = useState<Toggles>(DEFAULT_ON);
   const [open, setOpen] = useState(true);
   const [reachable, setReachable] = useState<boolean | null>(null);
@@ -505,10 +506,25 @@ export default function HazardMap() {
       let stopPulse = () => {};
       let stopFlow = () => {};
       limitCamera(map);
+      // Spätestens eine Sekunde nach dem Start wird die Karte sichtbar
+      const revealTimer = setTimeout(() => { if (alive) setRevealed(true); }, 1000);
 
       map.on('load', () => {
         // Auf kleinen Bildschirmen startet das Panel eingeklappt
         if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
+        // Die Karte bleibt unsichtbar, bis die Abdeckung geladen ist, sonst sieht man kurz Spanien
+        const reveal = () => { if (alive) setRevealed(true); };
+        const waiting = new Set(['mask', 'coast']);
+        const onData = (e: { sourceId?: string }) => {
+          if (!e.sourceId || !waiting.has(e.sourceId) || !map.isSourceLoaded(e.sourceId)) return;
+          waiting.delete(e.sourceId);
+          if (waiting.size === 0) {
+            map.off('sourcedata', onData);
+            map.once('idle', reveal);
+            setTimeout(reveal, 250);
+          }
+        };
+        map.on('sourcedata', onData);
         addMask(map);
         addOverlayLayers(map);
         // Live-Ereignisse zuletzt, damit sie ganz oben liegen
@@ -599,7 +615,7 @@ export default function HazardMap() {
         map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
       }
-      stop = () => { alive = false; clearInterval(timer); stopPulse(); stopFlow(); mapRef.current = null; map.remove(); };
+      stop = () => { alive = false; clearTimeout(revealTimer); clearInterval(timer); stopPulse(); stopFlow(); mapRef.current = null; map.remove(); };
     });
     return () => { off = true; stop?.(); };
   }, []);
@@ -846,10 +862,10 @@ export default function HazardMap() {
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
-      <div ref={ref} style={{ width: '100%', height: '100%' }} />
+      <div ref={ref} style={{ width: '100%', height: '100%', opacity: revealed ? 1 : 0, transition: 'opacity 0.4s' }} />
       <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
         alert={alertSummary(alerts)} />
-      <WindFlow map={mapObj} fireSources={windSources} area={on.wind ? windGrid : null} />
+      <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
         lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
         route={route} onClearRoute={clearRoute} />

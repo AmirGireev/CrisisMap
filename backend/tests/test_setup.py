@@ -13,7 +13,7 @@ PACKAGES = ["app", "app.ingest", "app.models", "app.protected",
 LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "sklearn",
         "pytest", "dotenv", "google.genai"]
 
-ENV_KEYS = ["FIRMS_MAP_KEY", "GEMINI_API_KEY", "GEMINI_MODEL"]
+ENV_KEYS = ["FIRMS_MAP_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"]
 
 
 @pytest.mark.parametrize("pkg", PACKAGES)
