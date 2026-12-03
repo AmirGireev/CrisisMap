@@ -665,8 +665,13 @@ export default function HazardMap() {
       const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw'), endedId(t, 'point'), endedId(t, 'raw')]);
       map.on('click', async (e) => {
         if (summaryPickRef.current) {
-          setSummarySpot({ lng: e.lngLat.lng, lat: e.lngLat.lat });
-          setSummaryPicking(false);
+          const spot = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+          const done = () => { setSummarySpot(spot); setSummaryPicking(false); };
+          if (e.originalEvent instanceof MouseEvent && e.originalEvent.buttons) {
+            window.addEventListener('pointerup', done, { once: true });
+          } else {
+            done();
+          }
           return;
         }
         const cluster = featuresAt(map, e.point, clusterLayers);

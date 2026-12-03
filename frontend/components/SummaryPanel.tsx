@@ -42,7 +42,6 @@ const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] =
     { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
   ] },
 ];
-const SPOT_TOPIC = { id: 'spot', label: 'Spot summary' };
 
 function readSwitch(): boolean {
   try {
@@ -92,21 +91,13 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     }
   }, [onFocus]);
 
-  // Beim Ort-Wählen geht das Fenster zu; nach dem Klick kommt gleich der Text (ohne kurz aufzuklappen), nach Abbrechen klappt es auf
-  const [seenSpot, setSeenSpot] = useState(spot);
+  // Beim Ort-Wählen geht das Fenster zu und klappt danach (Ort gewählt oder abgebrochen) wieder auf, kurz gegen Fehlklicks gesperrt
   const [seenPicking, setSeenPicking] = useState(picking);
   const [guard, setGuard] = useState(false);
-  if (spot !== seenSpot || picking !== seenPicking) {
-    setSeenSpot(spot);
+  if (picking !== seenPicking) {
     setSeenPicking(picking);
-    if (picking) {
-      setOpen(false);
-    } else if (spot && spot !== seenSpot && aiOn) {
-      setOpen(false);
-    } else if (picking !== seenPicking) {
-      setOpen(true);
-      setGuard(true);
-    }
+    setOpen(!picking);
+    if (!picking) setGuard(true);
   }
 
   useEffect(() => {
@@ -114,12 +105,6 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     const timer = setTimeout(() => setGuard(false), 600);
     return () => clearTimeout(timer);
   }, [guard]);
-
-  useEffect(() => {
-    if (!spot || !aiOn) return;
-    const timer = setTimeout(() => load(SPOT_TOPIC, spot), 100);
-    return () => clearTimeout(timer);
-  }, [spot, aiOn, load]);
 
   const clearResult = useCallback(() => {
     pending.current?.abort();
