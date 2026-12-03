@@ -1,7 +1,6 @@
 # Lädt vorbereitete Straßendateien, schneidet den Ausschnitt um den Brand aus und berechnet Fluchtrouten.
 import contextlib
 import functools
-import json
 import math
 import os
 
@@ -9,15 +8,13 @@ import numpy as np
 import shapely
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
-from shapely.geometry import Point, box, shape
-from shapely.ops import unary_union
+from shapely.geometry import Point, box
 
 from app import region
 from app.region import BBOX_LAND
 
 DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
 ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
-CLOSURES_FILE = os.path.join(DATA, 'closures.geojson')
 TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
 PAD = float(os.environ.get('ROUTE_PAD') or 0.3)  # Ausschnitt um die Zone, ca. 33 km
 MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
@@ -112,29 +109,6 @@ def make_prep(xs, ys, u, v, t):
             'csr': csr, 'row': np.repeat(np.arange(n, dtype=np.int32), np.diff(csr.indptr))}
 
 
-@functools.lru_cache(maxsize=1)
-def _closures(mtime):
-    with open(CLOSURES_FILE, encoding='utf-8') as f:
-        feats = json.load(f)['features']
-    geoms = []
-    for ft in feats:
-        try:
-            g = shape(ft['geometry'])
-            if g.geom_type in ('Polygon', 'MultiPolygon') and not g.is_empty:
-                geoms.append(g if g.is_valid else g.buffer(0))
-        except (KeyError, ValueError, TypeError, AttributeError):
-            continue
-    return unary_union(geoms) if geoms else None
-
-
-def closures():
-    # Gesperrte Bereiche (Polygone), Datei ist optional
-    try:
-        return _closures(os.path.getmtime(CLOSURES_FILE))
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
 def km_between(lon1, lat1, lon2, lat2):
     p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
     h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
@@ -208,20 +182,18 @@ def zone_cache():
         _zone_cache['entry'] = None
 
 
-def _zone_data(prep, zones, closed):
+def _zone_data(prep, zones):
     # Alles, was nur von Ausschnitt und Zonen abhängt, nicht vom Startpunkt
     key = tuple(sorted((h, id(g)) for h, g in zones.items()))
     e = _zone_cache['entry']
-    if e and e['prep'] is prep and e['key'] == key and e['closed'] is closed:
+    if e and e['prep'] is prep and e['key'] == key:
         return e
     xs, ys, csr, row = prep['xs'], prep['ys'], prep['csr'], prep['row']
     inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
-    # Kreuzungen im Brandgebiet und in gesperrten Bereichen fallen weg
+    # Kreuzungen im Brandgebiet fallen weg
     gone = inside[min(zones)].copy()
-    if closed is not None:
-        gone |= shapely.contains_xy(closed, xs, ys)
     t_hit, mult = _fire_penalty(zones, inside, xs, ys)
-    e = {'prep': prep, 'zones': dict(zones), 'closed': closed, 'key': key, 'inside': inside, 'gone': gone,
+    e = {'prep': prep, 'zones': dict(zones), 'key': key, 'inside': inside, 'gone': gone,
          'gone_edge': gone[row] | gone[csr.indices], 't_hit': t_hit, 'mult': mult,
          'base': csr.data * ((mult[row] + mult[csr.indices]) / 2)}
     if _zone_cache['on']:
@@ -237,7 +209,7 @@ def _route(prep, start, zones, cutoff=None):
     if meters.min() / 1000 > MAX_SNAP_KM:
         return {'state': 'no_roads'}
     hmin, hmax = min(zones), max(zones)
-    z = _zone_data(prep, zones, closures())
+    z = _zone_data(prep, zones)
     inside, t_hit, mult, gone = z['inside'], z['t_hit'], z['mult'], z['gone']
     if not inside[hmax][s]:
         return {'state': 'safe'}

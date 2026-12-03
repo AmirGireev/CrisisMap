@@ -35,7 +35,7 @@ def fetch(now=None):
             ev = build(id=f"gdacs-TC-{int(p['eventid'])}", type='storm', lat=lat, lon=lon,
                        severity=min(wind / 20, 10), ts=ts, valid_until=now + VALID,
                        source=SOURCE,
-                       props={'name': clean(p.get('name', '')), 'wind_kmh': round(wind),
+                       props={'kind': 'Tropical storm', 'name': clean(p.get('name', '')), 'wind_kmh': round(wind),
                               'alert': clean(p.get('alertlevel', ''), 10)})
         except (KeyError, TypeError, ValueError, IndexError):
             continue

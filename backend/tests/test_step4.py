@@ -234,6 +234,7 @@ def test_run_ein_fehler_stoppt_nicht(tmp_db, monkeypatch, capsys):
     monkeypatch.setattr(usgs, 'fetch', lambda: [ev_q])
     monkeypatch.setattr(firms, 'fetch', lambda: (_ for _ in ()).throw(RuntimeError('kaputt')))
     monkeypatch.setattr(gdacs, 'fetch', lambda: [])
+    monkeypatch.setattr(run_mod.ipma, 'fetch', lambda: [])
     counts = run_mod.run()
     assert counts['usgs'] == 1 and counts['firms'] is None and counts['gdacs'] == 0
     assert 'Fehler bei firms' in capsys.readouterr().out
@@ -247,6 +248,7 @@ def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
     monkeypatch.setattr(usgs, 'fetch', lambda: [])
     monkeypatch.setattr(firms, 'fetch', lambda: [])
     monkeypatch.setattr(gdacs, 'fetch', lambda: [])
+    monkeypatch.setattr(run_mod.ipma, 'fetch', lambda: [])
     counts = run_mod.run()
     assert counts['abgelaufen_entfernt'] == 1
     assert tmp_db.list_events() == []

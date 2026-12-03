@@ -14,7 +14,7 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo,
+  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, stormInfo, expiresIn, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo,
   uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type Toggles, type WarningsResult, type WindSource,
@@ -112,14 +112,15 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onForec
   const extra = asObject(p.props);
   const near = asObject(p.near);
   const named = [extra.place, extra.name].find((x) => typeof x === 'string') as string | undefined;
-  const title = typeof near.name === 'string' ? `Near ${near.name}` : (named ?? t?.short ?? p.type);
+  const storm = p.type === 'storm' ? stormInfo(extra, lngLat.lat, lngLat.lng) : null;
+  const title = storm ? storm.title : typeof near.name === 'string' ? `Near ${near.name}` : (named ?? t?.short ?? p.type);
   const span = Date.parse(p.valid_until) - Date.parse(p.ts);
   const left = span > 0 ? Math.min(Math.max((Date.parse(p.valid_until) - Date.now()) / span, 0), 1) : 0;
 
   const box = document.createElement('div');
   box.className = 'cm-pop';
   box.append(textEl('strong', title, 'cm-pop-title'), textEl('div', t?.short ?? p.type, 'cm-pop-type'));
-  const big = textEl('div', Number(p.severity).toFixed(1), 'cm-pop-big');
+  const big = textEl('div', storm ? storm.strength : Number(p.severity).toFixed(1), 'cm-pop-big');
   big.append(textEl('span', STRENGTH_LABEL[p.type] ?? 'strength'));
   const bar = document.createElement('div');
   bar.className = 'cm-pop-bar';
@@ -443,9 +444,11 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
       f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
       f.properties.ageH = (nowMs - a) / 3_600_000;
       const p = f.properties;
+      const storm = t.id === 'storm' ? stormInfo(p.props ?? {}, f.geometry.coordinates[1], f.geometry.coordinates[0]) : null;
       items.push({ id: p.id, type: p.type, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
         severity: Number(p.severity), ts: p.ts, valid_until: p.valid_until, near: p.near ?? null,
-        place: [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '' });
+        place: storm ? storm.title : [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '',
+        detail: storm?.strength });
     }
     if (t === EVENT_TYPES[0]) {
       fires = feats;

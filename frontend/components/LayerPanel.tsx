@@ -88,7 +88,7 @@ function EventList({ groups, type, now, onPick }: {
           <span className={styles.eventText}>
             <span className={styles.eventTitle}>{g.title}</span>
             <span className={styles.eventMeta}>
-              {g.count > 1 ? `${g.count} hotspots · ` : ''}{timeAgo(g.newest, now)} · strength {g.severity.toFixed(1)}
+              {g.count > 1 ? `${g.count} hotspots · ` : ''}{timeAgo(g.newest, now)} · {g.detail ?? `strength ${g.severity.toFixed(1)}`}
             </span>
           </span>
         </button>
@@ -272,7 +272,7 @@ export default function LayerPanel(p: Props) {
           <div className={styles.info}>
             <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
             <div>Estimates only. Not an official warning: follow the fire service and civil protection.</div>
-            <div>Data: NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000. AI text: Google Gemini.</div>
+            <div>Data: NASA FIRMS, USGS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000. AI text: Google Gemini.</div>
           </div>
         )}
         <button className={styles.infoButton} onClick={() => setInfo(!info)} aria-expanded={info}>

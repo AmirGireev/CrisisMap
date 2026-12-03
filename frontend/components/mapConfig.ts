@@ -66,9 +66,22 @@ export function replayLabel(hoursAgo: number, now: number): string {
 }
 
 export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;
-  valid_until: string; near: { name: string; km: number } | null; place: string };
+  valid_until: string; near: { name: string; km: number } | null; place: string; detail?: string };
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
-  newest: string; severity: number };
+  newest: string; severity: number; detail?: string };
+
+// Sturm: Winter- oder Tropensturm, wo und wie stark (Windtempo oder Warnstufe), ohne Sturmnamen
+export function stormInfo(props: Record<string, unknown>, lat: number, lon: number): { title: string; strength: string } {
+  const kind = typeof props.kind === 'string' ? props.kind : 'Tropical storm';
+  const where = typeof props.place === 'string' && props.place
+    ? props.place
+    : `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`;
+  const wind = Number(props.wind_kmh);
+  const parts: string[] = [];
+  if (wind > 0) parts.push(`${Math.round(wind)} km/h`);
+  if (typeof props.alert === 'string' && props.alert) parts.push(`${props.alert.toLowerCase()} level`);
+  return { title: `${kind}, ${where}`, strength: parts.join(', ') || 'strength unknown' };
+}
 
 function eventTitle(e: EventItem): string {
   if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire hotspot';
@@ -87,7 +100,7 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
       if (Date.parse(e.ts) > Date.parse(same.newest)) same.newest = e.ts;
     } else {
       groups.push({ key: e.id, type: e.type, lon: e.lon, lat: e.lat, title: eventTitle(e), count: 1,
-        newest: e.ts, severity: e.severity });
+        newest: e.ts, severity: e.severity, detail: e.detail });
     }
   }
   return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));

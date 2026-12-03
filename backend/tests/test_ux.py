@@ -56,7 +56,7 @@ def test_status_nach_abruf(tmp_db):
 
 def test_abruf_merkt_sich_die_zeit(tmp_db, monkeypatch):
     from app.ingest import run as run_mod
-    for quelle in (run_mod.usgs, run_mod.firms, run_mod.gdacs):
+    for quelle in (run_mod.usgs, run_mod.firms, run_mod.gdacs, run_mod.ipma):
         monkeypatch.setattr(quelle, 'fetch', lambda: [])
     monkeypatch.setattr(run_mod.precompute, 'run', lambda: {'state': 'no_fire'})
     run_mod.run()

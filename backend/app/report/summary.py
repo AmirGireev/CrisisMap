@@ -123,8 +123,9 @@ ABOUT = {
     'escape': 'Safe places are the nearest places outside the estimated fire zones (next 12 hours) and at least 5 km '
               'away from any fire. Distances are straight lines, not drive times. Estimates only.',
     'earthquakes': 'USGS earthquakes of magnitude 2.5 and up, kept for 7 days.',
-    'storms': 'GDACS tropical storms that are currently active.',
-    'sources': 'NASA FIRMS, USGS, GDACS, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
+    'storms': 'Storms are GDACS tropical storms and IPMA orange or red wind or high-wave warnings (Atlantic '
+              'winter storms) that are currently active. IPMA warnings are called winter storms and name the region, storms have no names here.',
+    'sources': 'NASA FIRMS, USGS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
     'emergency_number': 112}
 TOPIC_ABOUT = {
     'overview': ('coverage',), 'fires': ('fires',), 'protected': ('protected_areas',),
@@ -331,12 +332,22 @@ def _quakes(now, pings):
     return out
 
 
+def _storm_row(props, lat, lon):
+    row = {'kind': gemini._name(props.get('kind') or 'Tropical storm'), 'lat': lat, 'lon': lon}
+    if props.get('place'):
+        row['region'] = gemini._name(props['place'])
+    if props.get('wind_kmh'):
+        row['wind_kmh'] = props['wind_kmh']
+    if props.get('alert'):
+        row['alert_level'] = gemini._name(props['alert'])
+    return row
+
+
 def _storm_rows():
     out = []
     for r in db.list_events('storm'):
         props = json.loads(r['props'] or '{}')
-        out.append({'name': gemini._name(props.get('name', '')), 'wind_kmh': props.get('wind_kmh'),
-                    'alert_level': gemini._name(props.get('alert', '')), 'lat': r['lat'], 'lon': r['lon']})
+        out.append(_storm_row(props, r['lat'], r['lon']))
     return out
 
 
@@ -346,9 +357,7 @@ def _ended_storm_rows(now):
     for h in (stored[1] if stored else []):
         ago = _hours_ago(h.get('ended_ts'), now)
         if ago is not None and ago <= RECENT_HOURS:
-            out.append({'name': gemini._name(h.get('name', '')), 'wind_kmh': h.get('wind_kmh'),
-                        'alert_level': gemini._name(h.get('alert', '')), 'ended_hours_ago': ago,
-                        'lat': h['lat'], 'lon': h['lon']})
+            out.append({**_storm_row(h, h['lat'], h['lon']), 'ended_hours_ago': ago})
     return sorted(out, key=lambda s: s['ended_hours_ago'])
 
 
@@ -461,7 +470,8 @@ def _spot_storms(lat, lon, now, pings):
     if rows:
         s = min(rows, key=lambda s: _km(lat, lon, s['lat'], s['lon']))
         pings.append((s['lat'], s['lon']))
-        out['nearest'] = {'name': s['name'], 'km': round(_km(lat, lon, s['lat'], s['lon'])), 'wind_kmh': s['wind_kmh']}
+        out['nearest'] = {**{k: v for k, v in s.items() if k not in ('lat', 'lon', 'ended_hours_ago')},
+                          'km': round(_km(lat, lon, s['lat'], s['lon']))}
         if 'ended_hours_ago' in s:
             out['nearest']['ended_hours_ago'] = s['ended_hours_ago']
     return out

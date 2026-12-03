@@ -1,4 +1,4 @@
-# Tests für Straßendateien, Fluchtrouten, Sperren, Orts-Warnungen und Vorberechnung (ohne Internet).
+# Tests für Straßendateien, Fluchtrouten, Orts-Warnungen und Vorberechnung (ohne Internet).
 import json
 import time
 from datetime import timedelta
@@ -6,7 +6,7 @@ from datetime import timedelta
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from shapely.geometry import Point, box
+from shapely.geometry import box
 
 from app import db, services
 from app.main import app
@@ -43,8 +43,7 @@ def zones_east():
 
 @pytest.fixture(autouse=True)
 def nur_beispieldaten(monkeypatch, tmp_path_factory):
-    # Die echten Straßen- und Sperrdateien auf dem Rechner dürfen die Tests nie beeinflussen
-    monkeypatch.setattr(graph, 'CLOSURES_FILE', '/gibt/es/nicht.geojson')
+    # Die echten Straßendateien auf dem Rechner dürfen die Tests nie beeinflussen
     monkeypatch.setattr(graph, 'ROADS_DIR', str(tmp_path_factory.mktemp('leer')))
     graph._prepare.cache_clear()
 
@@ -160,34 +159,6 @@ def test_start_weit_von_jeder_kreuzung_nimmt_nur_die_naechste():
     prep, _ = make_prep()
     starts, meters = graph._starts(prep, -8.0, LAT)
     assert starts.tolist() == [0] and meters[0] == pytest.approx(0, abs=1)
-
-
-def test_gesperrte_strasse_wird_umgangen(monkeypatch):
-    prep, _ = make_prep()
-    monkeypatch.setattr(graph, 'closures', lambda: box(-8.07, 39.78, -8.03, 39.82))
-    assert graph._route(prep, (-8.0, LAT), zones_east())['state'] == 'dead_end'
-
-
-def test_sperre_abseits_aendert_nichts(monkeypatch):
-    prep, _ = make_prep()
-    monkeypatch.setattr(graph, 'closures', lambda: box(-7.0, 39.0, -6.9, 39.1))
-    assert graph._route(prep, (-8.0, LAT), zones_east())['state'] == 'ok'
-
-
-def test_sperrdatei_wird_gelesen(tmp_path, monkeypatch):
-    f = tmp_path / 'closures.geojson'
-    f.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
-        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [
-            [[-8.07, 39.78], [-8.03, 39.78], [-8.03, 39.82], [-8.07, 39.82], [-8.07, 39.78]]]}},
-        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Point', 'coordinates': [0, 0]}},
-        {'type': 'Feature', 'properties': {}}]}))
-    monkeypatch.setattr(graph, 'CLOSURES_FILE', str(f))
-    c = graph.closures()
-    assert c.contains(Point(-8.05, 39.8)) and not c.contains(Point(-7.0, 39.8))
-
-
-def test_ohne_sperrdatei_keine_sperren():
-    assert graph.closures() is None
 
 
 def test_kacheln_um_eine_zone():
