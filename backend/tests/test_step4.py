@@ -184,9 +184,50 @@ def test_aufraeumen_entfernt_abgelaufene(tmp_db, uhr):
     tmp_db.upsert([make_event('kurz', ts=NOW, valid_until=NOW + timedelta(hours=1)),
                    make_event('lang', ts=NOW, valid_until=NOW + timedelta(hours=48))])
     uhr['now'] = NOW + timedelta(hours=2)
+    assert tmp_db.purge_expired() == 0
+    assert [e['id'] for e in tmp_db.list_events()] == ['lang']
+    uhr['now'] = NOW + timedelta(hours=1 + 49)
     assert tmp_db.purge_expired() == 1
     with closing(db.conn()) as c:
         assert [r['id'] for r in c.execute('SELECT id FROM events')] == ['lang']
+
+
+def test_beendete_bleiben_48_stunden_als_rueckblick(tmp_db, uhr):
+    tmp_db.upsert([make_event('kurz', 'earthquake', ts=NOW, valid_until=NOW + timedelta(hours=1)),
+                   make_event('lang', ts=NOW, valid_until=NOW + timedelta(hours=48)),
+                   make_event('s1', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3), source='GDACS')])
+    assert tmp_db.list_ended() == []
+    uhr['now'] = NOW + timedelta(hours=2)
+    ended = tmp_db.list_ended()
+    assert [e['id'] for e in ended] == ['kurz'] and ended[0]['ended_at'] == '2026-12-01T13:00:00Z'
+    assert tmp_db.sync_source('GDACS', []) == 1
+    assert [e['id'] for e in tmp_db.list_ended()] == ['s1', 'kurz']
+    assert {e['id'] for e in tmp_db.list_events()} == {'lang'}
+    assert [e['id'] for e in tmp_db.list_ended('storm')] == ['s1']
+    uhr['now'] = NOW + timedelta(hours=1 + 47)
+    assert [e['id'] for e in tmp_db.list_ended()] == ['lang', 's1', 'kurz']
+    uhr['now'] = NOW + timedelta(hours=50)
+    assert [e['id'] for e in tmp_db.list_ended()] == ['lang']
+    uhr['now'] = NOW + timedelta(hours=100)
+    assert tmp_db.list_ended() == []
+
+
+def test_wieder_gemeldeter_sturm_ist_wieder_aktiv(tmp_db, uhr):
+    st = make_event('s1', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3), source='IPMA')
+    tmp_db.upsert([st])
+    tmp_db.sync_source('IPMA', [])
+    assert tmp_db.list_events() == [] and len(tmp_db.list_ended()) == 1
+    tmp_db.upsert([st])
+    assert len(tmp_db.list_events()) == 1 and tmp_db.list_ended() == []
+
+
+def test_alte_tabelle_bekommt_spalte_fuer_das_ende(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, 'DB', str(tmp_path / 'alt.db'))
+    with closing(db.conn()) as c, c:
+        c.execute('CREATE TABLE events (id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, severity REAL, '
+                  'ts TEXT, valid_until TEXT, source TEXT, props TEXT)')
+    db.init()
+    assert 'ended_ts' in {r['name'] for r in db.conn().execute('PRAGMA table_info(events)')}
 
 
 def test_quelle_sync_entfernt_nur_verschwundene_derselben_quelle(tmp_db, uhr):
@@ -252,6 +293,20 @@ def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
     counts = run_mod.run()
     assert counts['abgelaufen_entfernt'] == 1
     assert tmp_db.list_events() == []
+
+
+def test_events_ended_endpunkt(tmp_db, uhr):
+    tmp_db.upsert([make_event('q1', 'earthquake', 37.0, -10.0, 3, ts=NOW, valid_until=NOW + timedelta(hours=1),
+                              source='USGS'),
+                   make_event('f1', 'fire', 39.8, -8.0, 7, ts=NOW, valid_until=NOW + timedelta(hours=48))])
+    c = TestClient(app)
+    assert c.get('/events/ended').json()['features'] == []
+    uhr['now'] = NOW + timedelta(hours=3)
+    out = c.get('/events/ended').json()['features']
+    assert [x['properties']['id'] for x in out] == ['q1']
+    assert out[0]['properties']['ended_ts'] == '2026-12-01T13:00:00Z' and out[0]['properties']['type'] == 'earthquake'
+    assert [x['properties']['id'] for x in c.get('/events').json()['features']] == ['f1']
+    assert c.get('/events/ended', params={'type': 'fire'}).json()['features'] == []
 
 
 def test_events_endpunkt(tmp_db, uhr):

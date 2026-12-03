@@ -310,6 +310,23 @@
   border-radius: 50%;
 }
 
+.eventEnded {
+  background: transparent;
+  opacity: 0.75;
+}
+
+.eventDotEnded {
+  box-sizing: border-box;
+  border: 2px solid;
+  background: none;
+}
+
+.endedTitle {
+  margin: 6px 0 2px;
+  color: #98a2ad;
+  font-size: 11.5px;
+}
+
 .eventText {
   display: flex;
   flex-direction: column;

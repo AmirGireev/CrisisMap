@@ -34,9 +34,11 @@ def health():
     return {'ok': True}
 
 
-def _event_feature(r):
+def _event_feature(r, ended=False):
     props = {'id': r['id'], 'type': r['type'], 'severity': r['severity'], 'ts': r['ts'],
              'valid_until': r['valid_until'], 'source': r['source'], 'props': json.loads(r['props'] or '{}')}
+    if ended:
+        props['ended_ts'] = r['ended_at']
     if r['type'] == 'fire':
         props['near'] = places.nearest_place(r['lat'], r['lon'])
     return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [r['lon'], r['lat']]},
@@ -47,6 +49,12 @@ def _event_feature(r):
 def events(type: str | None = None):
     # Nur gültige Ereignisse, mit Zeitstempel und "gültig bis", Brände mit dem nächsten Ort
     return {'type': 'FeatureCollection', 'features': [_event_feature(r) for r in db.list_events(type)]}
+
+
+@app.get('/events/ended')
+def events_ended(type: str | None = None):
+    # Beendete Ereignisse der letzten 48 Stunden, nur als Rückblick, nicht mehr aktiv
+    return {'type': 'FeatureCollection', 'features': [_event_feature(r, True) for r in db.list_ended(type)]}
 
 
 @app.get('/status')

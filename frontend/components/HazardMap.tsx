@@ -27,7 +27,7 @@ setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url)
 type LngLat = { lng: number; lat: number };
 type FocusPoint = { lat: number; lon: number };
 type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
-  props: unknown; near: unknown };
+  props: unknown; near: unknown; ended_ts?: string };
 
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
 const RAW_SUFFIXES = ['raw', 'rawglow', 'rawpulse'];
@@ -119,7 +119,9 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onForec
 
   const box = document.createElement('div');
   box.className = 'cm-pop';
-  box.append(textEl('strong', title, 'cm-pop-title'), textEl('div', t?.short ?? p.type, 'cm-pop-type'));
+  const endedAt = typeof p.ended_ts === 'string' ? p.ended_ts : null;
+  box.append(textEl('strong', title, 'cm-pop-title'),
+    textEl('div', `${t?.short ?? p.type}${endedAt ? ' · ended' : ''}`, 'cm-pop-type'));
   const big = textEl('div', storm ? storm.strength : Number(p.severity).toFixed(1), 'cm-pop-big');
   big.append(textEl('span', STRENGTH_LABEL[p.type] ?? 'strength'));
   const bar = document.createElement('div');
@@ -128,12 +130,17 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onForec
   fill.style.width = `${Math.round(left * 100)}%`;
   fill.style.background = t?.color ?? '#adb5bd';
   bar.append(fill);
-  box.append(big, bar,
-    textEl('div', `Detected ${timeAgo(p.ts)} · expires in ${expiresIn(p.valid_until)}`, 'cm-pop-small'),
-    textEl('div', `Time: ${fullTime(p.ts)}`), textEl('div', `Valid until: ${fullTime(p.valid_until)}`));
+  if (endedAt) {
+    box.append(big, textEl('div', `Ended ${timeAgo(endedAt)} · no longer active`, 'cm-pop-small'),
+      textEl('div', `Started: ${fullTime(p.ts)}`), textEl('div', `Ended: ${fullTime(endedAt)}`));
+  } else {
+    box.append(big, bar,
+      textEl('div', `Detected ${timeAgo(p.ts)} · expires in ${expiresIn(p.valid_until)}`, 'cm-pop-small'),
+      textEl('div', `Time: ${fullTime(p.ts)}`), textEl('div', `Valid until: ${fullTime(p.valid_until)}`));
+  }
   if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
   box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
-  if (p.type === 'fire') {
+  if (p.type === 'fire' && !endedAt) {
     const button = textEl('button', 'Show forecast', 'cm-pop-btn');
     button.onclick = () => { onForecast(); popup.remove(); };
     box.append(button);
@@ -338,6 +345,15 @@ function addEventLayers(map: MapLibreMap, t: EventLayerType) {
   map.addLayer({ id: raw, type: 'circle', source: raw, layout: HIDDEN, paint: pointPaint });
 }
 
+// Beendete Ereignisse: gleiche Farbe wie die Art, aber nur als blasser Ring (Geist) ohne Füllung
+function addEndedLayers(map: MapLibreMap) {
+  map.addSource('ended-events', { type: 'geojson', data: fc([]) });
+  const color = ['match', ['get', 'type'], ...EVENT_TYPES.flatMap((t) => [t.id, t.color]), '#868e96'] as never;
+  map.addLayer({ id: 'ended-ring', type: 'circle', source: 'ended-events', paint: {
+    'circle-radius': 7, 'circle-color': color, 'circle-opacity': 0.1, 'circle-stroke-color': color,
+    'circle-stroke-width': 2, 'circle-stroke-opacity': 0.85 } });
+}
+
 const PING_IDS = ['focus-ping-a', 'focus-ping-b'];
 const PING_MS = 4000;
 
@@ -428,10 +444,11 @@ function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
 
 // Ereignisse laden, Alter (life, 0 bis 1) ergänzen, Anzahl je Art und die Liste für das Panel zurückgeben
 async function loadEvents(map: MapLibreMap, replayAgo: number):
-  Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[] }> {
+  Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
   const res = await fetch(`${API}/events`);
   if (!res.ok) throw new Error(String(res.status));
   const data = await res.json();
+  const ended = await loadEnded(map);
   const counts: Record<string, number> = {};
   const items: EventItem[] = [];
   let fires: FireFeature[] = [];
@@ -458,7 +475,28 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
     setSourceData(map, evId(t, 'grp'), fc(feats));
     setSourceData(map, evId(t, 'raw'), fc(feats));
   }
-  return { counts, items, fires };
+  return { counts, items, fires, ended };
+}
+
+// Beendete Ereignisse der letzten 48 Stunden: als blasse Ringe zeichnen, ein Ausfall ist nicht schlimm
+async function loadEnded(map: MapLibreMap): Promise<EventItem[]> {
+  let feats: { geometry: { coordinates: number[] }; properties: Record<string, never> }[] = [];
+  try {
+    const res = await fetch(`${API}/events/ended`);
+    if (res.ok) feats = (await res.json()).features;
+  } catch {
+    feats = [];
+  }
+  setSourceData(map, 'ended-events', fc(feats as never));
+  return feats.map((f) => {
+    const p = f.properties as Record<string, unknown>;
+    const lon = f.geometry.coordinates[0], lat = f.geometry.coordinates[1];
+    const info = p.type === 'storm' || p.type === 'flood' ? stormInfo((p.props ?? {}) as Record<string, unknown>, lat, lon) : null;
+    return { id: String(p.id), type: String(p.type), lon, lat, severity: Number(p.severity), ts: String(p.ts),
+      valid_until: String(p.valid_until), near: (p.near ?? null) as EventItem['near'], ended: String(p.ended_ts),
+      place: info ? info.title : [(p.props as Record<string, unknown>)?.place, (p.props as Record<string, unknown>)?.name]
+        .find((x) => typeof x === 'string') as string ?? '', detail: info?.strength };
+  });
 }
 
 export default function HazardMap() {
@@ -473,6 +511,7 @@ export default function HazardMap() {
   const [now, setNow] = useState(() => Date.now());
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [endedEvents, setEndedEvents] = useState<EventItem[]>([]);
   const [hourIdx, setHourIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [forecastNote, setForecastNote] = useState('');
@@ -572,6 +611,7 @@ export default function HazardMap() {
         addMask(map);
         addOverlayLayers(map);
         // Live-Ereignisse zuletzt, damit sie ganz oben liegen
+        addEndedLayers(map);
         for (const t of EVENT_TYPES) addEventLayers(map, t);
         addPingLayers(map);
         setReady(true);
@@ -586,6 +626,7 @@ export default function HazardMap() {
             if (!alive) return;
             setCounts(loaded.counts);
             setEvents(loaded.items);
+            setEndedEvents(loaded.ended);
             fireFeats.current = loaded.fires;
             setLastCheck(status?.last_ingest ?? null);
             setNow(Date.now());
@@ -620,7 +661,7 @@ export default function HazardMap() {
 
       // Reihenfolge beim Klick: Gruppe, Ort, Fluchtroute, Ereignis, Schutzgebiet
       const clusterLayers = EVENT_TYPES.map((t) => evId(t, 'cluster'));
-      const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw')]);
+      const pointLayers = [...EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw')]), 'ended-ring'];
       map.on('click', async (e) => {
         if (summaryPickRef.current) {
           setSummarySpot({ lng: e.lngLat.lng, lat: e.lngLat.lat });
@@ -656,7 +697,7 @@ export default function HazardMap() {
           showPopup(map, e.lngLat, p.name, [`Code: ${p.code}`, 'Natura 2000 protected area']);
         }
       });
-      for (const id of [...clusterLayers, 'places']) {
+      for (const id of [...clusterLayers, 'places', 'ended-ring']) {
         map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
       }
@@ -674,6 +715,7 @@ export default function HazardMap() {
       setVisible(map, GROUPED_SUFFIXES.map((s) => evId(t, s)), show && on.group);
       setVisible(map, RAW_SUFFIXES.map((s) => evId(t, s)), show && !on.group);
     }
+    map.setFilter('ended-ring', ['in', ['get', 'type'], ['literal', EVENT_TYPES.filter((t) => on[t.key]).map((t) => t.id)]]);
   }, [ready, on]);
 
   useEffect(() => {
@@ -940,7 +982,7 @@ export default function HazardMap() {
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
         playing={playing} setPlaying={setPlaying}
         replayStep={replayStep} setReplayStep={setReplayStep} replayPlaying={replayPlaying}
-        setReplayPlaying={setReplayPlaying} replayText={replayLabel(replayAgo, now)} groups={groupEvents(events)} onPickEvent={flyToEvent}
+        setReplayPlaying={setReplayPlaying} replayText={replayLabel(replayAgo, now)} groups={groupEvents(events)} endedGroups={groupEvents(endedEvents)} onPickEvent={flyToEvent}
         protectedInfo={protectedInfo} warnNote={warnNote} lastCheck={lastCheck} now={now}
         open={open} setOpen={setOpen} />
     </div>

@@ -31,6 +31,7 @@ type Props = {
   setReplayPlaying: (p: boolean) => void;
   replayText: string;
   groups: EventGroup[];
+  endedGroups: EventGroup[];
   onPickEvent: (g: EventGroup) => void;
   protectedInfo: ProtectedInfo | null;
   warnNote: string;
@@ -74,26 +75,32 @@ function EventRow({ type, checked, onChange, badge, open, onToggle }: {
   );
 }
 
-function EventList({ groups, type, now, onPick }: {
-  groups: EventGroup[]; type: EventLayerType; now: number; onPick: (g: EventGroup) => void;
+function EventList({ groups, ended, type, now, onPick }: {
+  groups: EventGroup[]; ended: EventGroup[]; type: EventLayerType; now: number; onPick: (g: EventGroup) => void;
 }) {
-  const typeOf = (id: string) => EVENT_TYPES.find((t) => t.id === id);
   const shown = groups.filter((g) => g.type === type.id);
-  if (shown.length === 0) return <div className={styles.events}><div className={styles.note}>Nothing listed right now.</div></div>;
+  const past = ended.filter((g) => g.type === type.id);
+  const row = (g: EventGroup, isEnded: boolean) => (
+    <button key={g.key} className={`${styles.event} ${isEnded ? styles.eventEnded : ''}`} onClick={() => onPick(g)}>
+      <span className={`${styles.eventDot} ${isEnded ? styles.eventDotEnded : ''}`}
+        style={isEnded ? { borderColor: type.color } : { background: type.color }} />
+      <span className={styles.eventText}>
+        <span className={styles.eventTitle}>{g.title}</span>
+        <span className={styles.eventMeta}>
+          {g.count > 1 ? `${g.count} hotspots · ` : ''}
+          {isEnded && g.ended ? `ended ${timeAgo(g.ended, now)}` : timeAgo(g.newest, now)} · {g.detail ?? `strength ${g.severity.toFixed(1)}`}
+        </span>
+      </span>
+    </button>
+  );
   return (
     <div className={styles.events}>
-      {shown.slice(0, MAX_LISTED).map((g) => (
-        <button key={g.key} className={styles.event} onClick={() => onPick(g)}>
-          <span className={styles.eventDot} style={{ background: typeOf(g.type)?.color }} />
-          <span className={styles.eventText}>
-            <span className={styles.eventTitle}>{g.title}</span>
-            <span className={styles.eventMeta}>
-              {g.count > 1 ? `${g.count} hotspots · ` : ''}{timeAgo(g.newest, now)} · {g.detail ?? `strength ${g.severity.toFixed(1)}`}
-            </span>
-          </span>
-        </button>
-      ))}
+      {shown.length === 0 && <div className={styles.note}>Nothing active right now.</div>}
+      {shown.slice(0, MAX_LISTED).map((g) => row(g, false))}
       {shown.length > MAX_LISTED && <div className={styles.note}>and {shown.length - MAX_LISTED} more</div>}
+      {past.length > 0 && <div className={styles.endedTitle}>Ended in the last 48 h (hollow rings on the map)</div>}
+      {past.slice(0, MAX_LISTED).map((g) => row(g, true))}
+      {past.length > MAX_LISTED && <div className={styles.note}>and {past.length - MAX_LISTED} more</div>}
     </div>
   );
 }
@@ -165,7 +172,7 @@ export default function LayerPanel(p: Props) {
             <div key={t.id}>
               <EventRow type={t} checked={on[t.key]} onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0}
                 open={listed === t.id} onToggle={() => setListed(listed === t.id ? null : t.id)} />
-              {listed === t.id && <EventList groups={p.groups} type={t} now={p.now} onPick={p.onPickEvent} />}
+              {listed === t.id && <EventList groups={p.groups} ended={p.endedGroups} type={t} now={p.now} onPick={p.onPickEvent} />}
             </div>
           ))}
         </div>

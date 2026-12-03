@@ -66,9 +66,9 @@ export function replayLabel(hoursAgo: number, now: number): string {
 }
 
 export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;
-  valid_until: string; near: { name: string; km: number } | null; place: string; detail?: string };
+  valid_until: string; near: { name: string; km: number } | null; place: string; detail?: string; ended?: string };
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
-  newest: string; severity: number; detail?: string };
+  newest: string; severity: number; detail?: string; ended?: string };
 
 // Sturm oder Überschwemmung: Art (Winter-/Tropensturm, Flood), wo und wie stark (Windtempo oder Warnstufe), ohne Namen
 export function stormInfo(props: Record<string, unknown>, lat: number, lon: number): { title: string; strength: string } {
@@ -100,7 +100,7 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
       if (Date.parse(e.ts) > Date.parse(same.newest)) same.newest = e.ts;
     } else {
       groups.push({ key: e.id, type: e.type, lon: e.lon, lat: e.lat, title: eventTitle(e), count: 1,
-        newest: e.ts, severity: e.severity, detail: e.detail });
+        newest: e.ts, severity: e.severity, detail: e.detail, ended: e.ended });
     }
   }
   return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));
