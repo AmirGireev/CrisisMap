@@ -441,6 +441,13 @@
   font-size: 11px;
 }
 
+.guard {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 16px;
+}
+
 .edge {
   position: absolute;
   z-index: 2;

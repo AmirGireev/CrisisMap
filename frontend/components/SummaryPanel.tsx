@@ -92,18 +92,28 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     }
   }, [onFocus]);
 
+  // Beim Ort-Wählen geht das Fenster zu; nach dem Klick kommt gleich der Text (ohne kurz aufzuklappen), nach Abbrechen klappt es auf
   const [seenSpot, setSeenSpot] = useState(spot);
-  if (spot !== seenSpot) {
+  const [seenPicking, setSeenPicking] = useState(picking);
+  const [guard, setGuard] = useState(false);
+  if (spot !== seenSpot || picking !== seenPicking) {
     setSeenSpot(spot);
-    if (spot) setOpen(true);
+    setSeenPicking(picking);
+    if (picking) {
+      setOpen(false);
+    } else if (spot && spot !== seenSpot && aiOn) {
+      setOpen(false);
+    } else if (picking !== seenPicking) {
+      setOpen(true);
+      setGuard(true);
+    }
   }
 
-  // Beim Ort-Wählen geht das Fenster zu und danach (Ort gewählt oder abgebrochen) wieder auf
-  const [seenPicking, setSeenPicking] = useState(picking);
-  if (picking !== seenPicking) {
-    setSeenPicking(picking);
-    setOpen(!picking);
-  }
+  useEffect(() => {
+    if (!guard) return;
+    const timer = setTimeout(() => setGuard(false), 600);
+    return () => clearTimeout(timer);
+  }, [guard]);
 
   useEffect(() => {
     if (!spot || !aiOn) return;
@@ -236,6 +246,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   return (
     <div className={styles.dock} style={vars} data-ai-dock>
       <div className={styles.box} ref={boxRef}>
+        {guard && <div className={styles.guard} />}
         {EDGES.map((edge) => (
           <div key={edge} className={`${styles.edge} ${styles[`edge_${edge}`]}`} onPointerDown={startResize(edge)}
             aria-hidden="true" />
