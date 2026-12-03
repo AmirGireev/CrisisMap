@@ -124,11 +124,11 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   const big = textEl('div', storm ? storm.strength : Number(p.severity).toFixed(1), 'cm-pop-big');
   if (!storm) big.append(textEl('span', STRENGTH_LABEL[p.type] ?? 'strength'));
   if (endedAt) {
-    box.append(big, textEl('div', `Ended ${timeAgo(endedAt)} · no longer active`, 'cm-pop-small'),
+    box.append(big, textEl('div', `Ended ${timeAgo(endedAt)}`, 'cm-pop-small'),
       textEl('div', `Started: ${fullTime(p.ts)}`), textEl('div', `Ended: ${fullTime(endedAt)}`));
   } else {
     box.append(big, textEl('div', `Detected ${timeAgo(p.ts)}`, 'cm-pop-small'),
-      textEl('div', `Time: ${fullTime(p.ts)}`), textEl('div', `Valid until: ${fullTime(p.valid_until)}`));
+      textEl('div', `Time: ${fullTime(p.ts)}`));
   }
   if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
   box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
