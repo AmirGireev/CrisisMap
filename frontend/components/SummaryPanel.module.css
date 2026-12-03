@@ -224,18 +224,44 @@
   color: #98a2ad;
 }
 
-.textCard {
+.joined {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  max-height: calc(100vh - 40px);
-  padding: 10px 14px;
-  overflow-y: auto;
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
   border: 1px solid rgba(51, 154, 240, 0.55);
   border-radius: 14px;
   background: rgba(22, 24, 29, 0.96);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+.joinedBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.joinedBar:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.textCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  overflow-y: auto;
+  border: 0;
+  background: none;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -243,7 +269,7 @@
 }
 
 .textCard:hover {
-  border-color: #74c0fc;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .cardNote {

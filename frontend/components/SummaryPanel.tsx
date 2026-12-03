@@ -201,13 +201,20 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   if (!open && aiOn && (busy || result)) {
     return (
       <div className={styles.dock} data-ai-dock>
-        <button className={styles.textCard} aria-live="polite" title="Click to open the AI Assistant"
-          onClick={() => { clearResult(); setOpen(true); }}>
-          {busy
-            ? <span className={styles.working}>Writing summary...</span>
-            : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
-          <span className={styles.cardNote}>AI-generated from estimated values. Click to open the AI Assistant.</span>
-        </button>
+        <div className={styles.joined}>
+          <button className={styles.joinedBar} onClick={() => { clearResult(); setOpen(true); }} aria-expanded={false}>
+            <Icon name="spark" size={16} />
+            <span className={styles.barText}>AI Assistant</span>
+            <span className={`${styles.state} ${styles.stateOn}`}>On</span>
+          </button>
+          <button className={styles.textCard} aria-live="polite" title="Click to open the AI Assistant"
+            onClick={() => { clearResult(); setOpen(true); }}>
+            {busy
+              ? <span className={styles.working}>Writing summary...</span>
+              : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
+            <span className={styles.cardNote}>AI-generated from estimated values. Click to open the AI Assistant.</span>
+          </button>
+        </div>
       </div>
     );
   }
