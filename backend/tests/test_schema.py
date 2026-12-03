@@ -32,7 +32,7 @@ def test_zeit_mit_anderer_zone_wird_zu_utc():
 
 
 @pytest.mark.parametrize('kaputt', [
-    {'type': 'flood'},
+    {'type': 'volcano'},
     {'lat': 91},
     {'lon': -181},
     {'severity': -1},
@@ -111,7 +111,7 @@ def test_hazardmodel_leer_und_voll():
 
 def test_hazardmodel_lehnt_kaputte_teile_ab():
     with pytest.raises(ValidationError):
-        HazardModel(events=[event(type='flood')])
+        HazardModel(events=[event(type='volcano')])
     with pytest.raises(ValidationError):
         HazardModel(unbekannt=[])
 

@@ -3,7 +3,7 @@ import styles from './StatusBar.module.css';
 import { EVENT_TYPES, clockTime } from './mapConfig';
 
 const NOUN: Record<string, [string, string]> = {
-  fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'],
+  fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['flood', 'floods'],
 };
 
 type Props = {

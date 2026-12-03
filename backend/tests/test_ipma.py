@@ -73,3 +73,18 @@ def test_beendete_warnung_bleibt_als_rueckblick(tmp_db, monkeypatch):
     run_mod.remember_ended_storms(set(), 'IPMA')
     kept = tmp_db.load_result('storm_history')[1]
     assert [h['id'] for h in kept] == ['ipma-wind-LSB'] and kept[0]['kind'] == 'Winter storm' and kept[0]['place'] == 'Lisboa'
+
+
+def test_starkregen_nur_bei_rot_als_ueberschwemmung():
+    state['warn'] = [warning('Precipitação', 'LSB', 'red'), warning('Precipitação', 'PTO', 'orange'),
+                     warning('Precipitação', 'LSB', 'yellow'), warning('Precipitação', 'MCS', 'red')]
+    out = ipma.fetch(NOW)
+    assert [e.id for e in out] == ['ipma-flood-LSB']
+    e = out[0]
+    assert e.type == 'flood' and e.source == 'IPMA' and e.severity == 9.0
+    assert e.props == {'kind': 'Flood', 'place': 'Lisboa', 'alert': 'Red'}
+
+
+def test_wind_und_regen_im_selben_bezirk_sind_zwei_meldungen():
+    state['warn'] = [warning(), warning('Precipitação', level='red')]
+    assert sorted((e.type, e.id) for e in ipma.fetch(NOW)) == [('flood', 'ipma-flood-LSB'), ('storm', 'ipma-wind-LSB')]

@@ -15,7 +15,7 @@ class Strict(BaseModel):
 
 class Event(Strict):
     id: str = Field(min_length=1, max_length=200)
-    type: Literal['fire', 'earthquake', 'storm']
+    type: Literal['fire', 'earthquake', 'storm', 'flood']
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     severity: float = Field(ge=0, le=10000, allow_inf_nan=False)

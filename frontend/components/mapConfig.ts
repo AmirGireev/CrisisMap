@@ -70,7 +70,7 @@ export type EventItem = { id: string; type: string; lon: number; lat: number; se
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
   newest: string; severity: number; detail?: string };
 
-// Sturm: Winter- oder Tropensturm, wo und wie stark (Windtempo oder Warnstufe), ohne Sturmnamen
+// Sturm oder Überschwemmung: Art (Winter-/Tropensturm, Flood), wo und wie stark (Windtempo oder Warnstufe), ohne Namen
 export function stormInfo(props: Record<string, unknown>, lat: number, lon: number): { title: string; strength: string } {
   const kind = typeof props.kind === 'string' ? props.kind : 'Tropical storm';
   const where = typeof props.place === 'string' && props.place
@@ -85,7 +85,7 @@ export function stormInfo(props: Record<string, unknown>, lat: number, lon: numb
 
 function eventTitle(e: EventItem): string {
   if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire hotspot';
-  return e.place || (e.type === 'earthquake' ? 'Earthquake' : 'Storm alert');
+  return e.place || (e.type === 'earthquake' ? 'Earthquake' : e.type === 'flood' ? 'Flood warning' : 'Storm alert');
 }
 
 // Satellitenpunkte dicht beieinander (ca. 3 km) sind ein Brand, alles andere bleibt einzeln, neueste zuerst
@@ -129,13 +129,13 @@ export type Place = { name: string; lon: number; lat: number; status_now: string
   latest_departure_h: number | null; leave_by: string | null };
 
 export type Toggles = {
-  fire: boolean; quake: boolean; storm: boolean; group: boolean; replay: boolean;
+  fire: boolean; quake: boolean; storm: boolean; flood: boolean; group: boolean; replay: boolean;
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
   sim: boolean;
 };
 // Live-Ereignisse und Gruppieren sind an, alle Zusatz-Ebenen aus (die Warnung läuft immer automatisch)
 export const DEFAULT_ON: Toggles = {
-  fire: true, quake: true, storm: true, group: true, replay: false,
+  fire: true, quake: true, storm: true, flood: true, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
   sim: false,
 };
@@ -162,13 +162,14 @@ export function atRisk(w: WarningsResult | undefined): Place[] {
 }
 
 // key ist zugleich der Schalter und der Name des Symbols
-export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm'; color: string;
+export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'flood'; color: string;
   label: string; short: string };
 
 export const EVENT_TYPES: EventLayerType[] = [
   { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire hotspot' },
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm alert' },
+  { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood warning' },
 ];
 
 export const PROTECTED_COLOR = '#1b7a3a';

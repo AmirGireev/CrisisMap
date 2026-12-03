@@ -1,4 +1,4 @@
-# Holt die Wind- und Wellen-Warnungen des portugiesischen Wetterdienstes IPMA und macht daraus Atlantik-Sturm-Meldungen.
+# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (nur Rot) als Überschwemmung.
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -13,7 +13,9 @@ AREAS_URL = 'https://api.ipma.pt/open-data/distrits-islands.json'
 SOURCE = 'IPMA'
 VALID = timedelta(hours=3)  # wird bei jedem Abruf erneuert, danach verfällt die Meldung
 TZ = ZoneInfo('Europe/Lisbon')
-KINDS = {'Vento': 'wind', 'Agitação Marítima': 'sea'}
+KINDS = {'Vento': ('wind', 'storm', 'Winter storm', ('orange', 'red')),
+         'Agitação Marítima': ('sea', 'storm', 'Winter storm', ('orange', 'red')),
+         'Precipitação': ('flood', 'flood', 'Flood', ('red',))}  # Regen zählt erst bei Rot
 LEVELS = {'orange': 6.0, 'red': 9.0}  # gelb ist zu häufig, erst Orange gilt als Sturm
 AREAS_TTL = 86400
 _areas = None
@@ -53,15 +55,15 @@ def fetch(now=None):
             kind = KINDS.get(w['awarenessTypeName'])
             level = str(w['awarenessLevelID']).lower()
             area = where.get(str(w['idAreaAviso']))
-            if not kind or level not in LEVELS or not area:
+            if not kind or level not in kind[3] or not area:
                 continue
             start, end = _local(w['startTime']), _local(w['endTime'])
             if not start <= now < end:
                 continue
             lat, lon, local = area
-            ev = build(id=f"ipma-{kind}-{clean(w['idAreaAviso'], 10)}", type='storm', lat=lat, lon=lon,
+            ev = build(id=f"ipma-{kind[0]}-{clean(w['idAreaAviso'], 10)}", type=kind[1], lat=lat, lon=lon,
                        severity=LEVELS[level], ts=start, valid_until=min(end, now + VALID), source=SOURCE,
-                       props={'kind': 'Winter storm', 'place': local, 'alert': level.capitalize()})
+                       props={'kind': kind[2], 'place': local, 'alert': level.capitalize()})
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if ev and in_sea_box(lat, lon):

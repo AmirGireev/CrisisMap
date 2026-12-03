@@ -105,14 +105,14 @@ function textEl(tag: string, content: string, className?: string): HTMLElement {
   return el;
 }
 
-const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude', storm: 'alert level' };
+const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude', storm: 'alert level', flood: 'alert level' };
 
 function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onForecast: () => void) {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
   const extra = asObject(p.props);
   const near = asObject(p.near);
   const named = [extra.place, extra.name].find((x) => typeof x === 'string') as string | undefined;
-  const storm = p.type === 'storm' ? stormInfo(extra, lngLat.lat, lngLat.lng) : null;
+  const storm = p.type === 'storm' || p.type === 'flood' ? stormInfo(extra, lngLat.lat, lngLat.lng) : null;
   const title = storm ? storm.title : typeof near.name === 'string' ? `Near ${near.name}` : (named ?? t?.short ?? p.type);
   const span = Date.parse(p.valid_until) - Date.parse(p.ts);
   const left = span > 0 ? Math.min(Math.max((Date.parse(p.valid_until) - Date.now()) / span, 0), 1) : 0;
@@ -444,7 +444,7 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
       f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
       f.properties.ageH = (nowMs - a) / 3_600_000;
       const p = f.properties;
-      const storm = t.id === 'storm' ? stormInfo(p.props ?? {}, f.geometry.coordinates[1], f.geometry.coordinates[0]) : null;
+      const storm = t.id === 'storm' || t.id === 'flood' ? stormInfo(p.props ?? {}, f.geometry.coordinates[1], f.geometry.coordinates[0]) : null;
       items.push({ id: p.id, type: p.type, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
         severity: Number(p.severity), ts: p.ts, valid_until: p.valid_until, near: p.near ?? null,
         place: storm ? storm.title : [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '',

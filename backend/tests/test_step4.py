@@ -157,7 +157,7 @@ def test_gdacs_fehlerstatus(monkeypatch):
 
 def test_nur_gueltige_ereignisse_werden_gespeichert(tmp_db):
     with pytest.raises(ValidationError):
-        tmp_db.upsert([make_event(type='flood')])
+        tmp_db.upsert([make_event(type='volcano')])
     with pytest.raises(ValidationError):
         tmp_db.upsert([make_event(valid_until=NOW - timedelta(days=9), ts=NOW - timedelta(days=10))
                        | {'lat': 123}])
