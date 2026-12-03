@@ -171,7 +171,7 @@ export default function LayerPanel(p: Props) {
         </div>
 
         <div className={styles.section}>
-          <div className={styles.sectionTitle}>Fire danger (estimates)</div>
+          <div className={styles.sectionTitle}>Fire danger</div>
           <Row label="Forecast" icon={<Icon name="clock" />} checked={on.forecast} onChange={(v) => set('forecast', v)} />
           {on.forecast && (
             <div className={styles.sub}>
@@ -215,7 +215,7 @@ export default function LayerPanel(p: Props) {
             </div>
           )}
 
-          <Row label="What-if simulation (wind)" icon={<Icon name="sliders" />} checked={on.sim}
+          <Row label="Wind change" icon={<Icon name="sliders" />} checked={on.sim}
             onChange={(v) => set('sim', v)} />
           {on.sim && <SimPanel sim={p.sim} setSim={p.setSim} />}
 

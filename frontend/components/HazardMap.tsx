@@ -876,7 +876,7 @@ export default function HazardMap() {
       }
     };
     if (simWarn) {
-      show(simWarn, 'What-if: ');
+      show(simWarn, 'Wind change: ');
       return;
     }
     const load = async () => {
