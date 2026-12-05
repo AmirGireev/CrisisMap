@@ -296,9 +296,27 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid rgba(51, 154, 240, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(51, 154, 240, 0.28), rgba(51, 154, 240, 0.1));
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.spotCard .spotIcon,
+.spotCard .spotButton {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.spotCard .spotButton:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.spotCardOn {
+  border-color: rgba(51, 154, 240, 0.7);
+  background: linear-gradient(135deg, rgba(51, 154, 240, 0.32), rgba(51, 154, 240, 0.1));
+}
+
+.spotCardOn .spotIcon {
+  background: #339af0;
 }
 
 .pickBar {

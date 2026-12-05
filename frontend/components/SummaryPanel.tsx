@@ -23,23 +23,23 @@ const MIN_W = 340;
 const MIN_H = 180;
 const EDGES: Edge[] = ['n', 'w', 'e', 'nw', 'ne'];
 const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] = [
+  { title: 'General', color: '#ffd43b', rgb: '255, 212, 59', topics: [
+    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group' },
+    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
+  ] },
   { title: 'Fires', color: '#ff6b6b', rgb: '255, 107, 107', topics: [
     { id: 'fires', label: 'Wildfires', desc: 'Where it burns now', icon: 'fire' },
     { id: 'forecast', label: 'Fire forecast', desc: 'Where it may spread', icon: 'clock' },
     { id: 'protected', label: 'Protected areas', desc: 'Nature areas at risk', icon: 'shield' },
-  ] },
-  { title: 'People', color: '#ffa94d', rgb: '255, 169, 77', topics: [
-    { id: 'villages', label: 'Village warnings', desc: 'Villages that may be cut off', icon: 'house' },
-    { id: 'escape', label: 'Escape spots', desc: 'Nearest safe places', icon: 'route' },
   ] },
   { title: 'Weather and nature', color: '#69db7c', rgb: '105, 219, 124', topics: [
     { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind' },
     { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake' },
     { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm' },
   ] },
-  { title: 'General', color: '#74c0fc', rgb: '116, 192, 252', topics: [
-    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group' },
-    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
+  { title: 'People', color: '#ffa94d', rgb: '255, 169, 77', topics: [
+    { id: 'villages', label: 'Village warnings', desc: 'Villages that may be cut off', icon: 'house' },
+    { id: 'escape', label: 'Escape spots', desc: 'Nearest safe places', icon: 'route' },
   ] },
 ];
 
@@ -253,13 +253,13 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
         <div className={styles.body} ref={bodyRef}>
           {!aiOn && <div className={styles.off}>The AI Assistant is switched off. Nothing is sent.</div>}
 
-          <div className={styles.spotCard}>
+          <div className={`${styles.spotCard} ${spot ? styles.spotCardOn : ''}`}>
             <span className={styles.spotIcon}><Icon name="pin" size={20} /></span>
             <div className={styles.spotText}>
               <strong>{spot ? 'Spot chosen' : 'Ask about a place'}</strong>
               <span>
                 {!spot && 'Click a place on the map to get a summary for it.'}
-                {spot && `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}. The topics below now refer to this spot.`}
+                {spot && `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}`}
               </span>
             </div>
             {spot && <button className={styles.link} onClick={clearSpot}>Remove</button>}
