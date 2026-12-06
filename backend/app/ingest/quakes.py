@@ -1,4 +1,4 @@
-# Holt aktuelle Erdbeben des IPMA ab Stärke 2,0 für Portugal und das Küstenmeer, gültig 24 Stunden.
+# Holt aktuelle Erdbeben des IPMA ab Stärke 1,5 für Portugal und das Küstenmeer, gültig 24 Stunden, unter 2,0 als kleines Ereignis.
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -9,7 +9,8 @@ from app.region import in_sea_box
 
 URL = 'https://api.ipma.pt/open-data/observation/seismic/7.json'
 SEISMIC = 'IPMA seismic'
-MIN_MAG = 2.0
+MIN_MAG = 1.5
+MINOR_BELOW = 2.0
 VALID = timedelta(hours=24)
 WINDOW = timedelta(days=8)
 
@@ -29,7 +30,8 @@ def fetch(now=None):
             if isinstance(q.get('depth'), (int, float)):
                 props['depth_km'] = float(q['depth'])
             ev = build(id=clean(f"ipma-quake-{q['time']}-{lat:.2f}-{lon:.2f}", 100), type='earthquake', lat=lat,
-                       lon=lon, severity=mag, ts=ts, valid_until=ts + VALID, source=SEISMIC, props=props)
+                       lon=lon, severity=mag, ts=ts, valid_until=ts + VALID, source=SEISMIC, props=props,
+                       minor=mag < MINOR_BELOW)
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if ev and in_sea_box(lat, lon):

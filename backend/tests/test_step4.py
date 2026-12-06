@@ -296,7 +296,7 @@ def test_events_endpunkt(tmp_db, uhr):
     assert alle['type'] == 'FeatureCollection' and len(alle['features']) == 2
     f = next(x for x in alle['features'] if x['properties']['id'] == 'f1')
     assert f['geometry'] == {'type': 'Point', 'coordinates': [-8.0, 39.8]}
-    assert set(f['properties']) == {'id', 'type', 'severity', 'ts', 'valid_until', 'source', 'props', 'near'}
+    assert set(f['properties']) == {'id', 'type', 'severity', 'ts', 'valid_until', 'source', 'props', 'minor', 'near'}
     assert f['properties']['valid_until'] == '2026-12-03T12:00:00Z'
     assert f['properties']['props'] == {'confidence': 'h'}
     nur = c.get('/events', params={'type': 'fire'}).json()

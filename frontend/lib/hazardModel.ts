@@ -1,5 +1,5 @@
 // Gemeinsamer Datenvertrag (HazardModel) fürs Frontend, entspricht backend/app/schema.py.
-export type EventType = 'fire' | 'earthquake' | 'storm' | 'flood';
+export type EventType = 'fire' | 'earthquake' | 'storm' | 'flood' | 'temperature';
 export type PlaceStatus = 'ok' | 'tight' | 'dead_end' | 'unknown';
 
 // GeoJSON-Form
@@ -15,6 +15,7 @@ export interface HazardEvent {
   valid_until: string;
   source: string;
   props: Record<string, unknown>;
+  minor: boolean;
 }
 
 export interface Zone {

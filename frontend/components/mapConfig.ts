@@ -80,7 +80,7 @@ export function isOneOff(type: unknown): boolean {
 }
 
 export function hasStormInfo(type: unknown): boolean {
-  return type === 'storm' || type === 'flood';
+  return type === 'storm' || type === 'flood' || type === 'temperature';
 }
 
 export function placeName(props: Record<string, unknown>): string | undefined {
@@ -130,12 +130,13 @@ export type Place = { name: string; lon: number; lat: number; status_now: string
   latest_departure_h: number | null; leave_by: string | null };
 
 export type Toggles = {
-  fire: boolean; quake: boolean; storm: boolean; flood: boolean; group: boolean; replay: boolean;
+  fire: boolean; quake: boolean; storm: boolean; flood: boolean; temperature: boolean; minor: boolean;
+  group: boolean; replay: boolean;
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
   sim: boolean;
 };
 export const DEFAULT_ON: Toggles = {
-  fire: true, quake: true, storm: true, flood: true, group: true, replay: false,
+  fire: true, quake: true, storm: true, flood: true, temperature: true, minor: false, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
   sim: false,
 };
@@ -157,7 +158,7 @@ export function turnText(deg: number): string {
   return `${Math.abs(deg)}° ${deg > 0 ? 'clockwise' : 'counter-clockwise'}`;
 }
 
-export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'flood'; color: string;
+export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'flood' | 'temperature'; color: string;
   label: string; short: string };
 
 export const EVENT_TYPES: EventLayerType[] = [
@@ -165,6 +166,7 @@ export const EVENT_TYPES: EventLayerType[] = [
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm' },
   { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Heavy rain', short: 'Heavy rain' },
+  { id: 'temperature', key: 'temperature', color: '#f59f00', label: 'Temperature warnings', short: 'Temperature' },
 ];
 
 export const PROTECTED_COLOR = '#1b7a3a';

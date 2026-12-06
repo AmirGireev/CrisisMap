@@ -8,6 +8,7 @@ import type { ProtectedAlert } from '../lib/hazardModel';
 
 const NOUN: Record<string, [string, string]> = {
   fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['heavy rain', 'heavy rain'],
+  temperature: ['temperature warning', 'temperature warnings'],
 };
 
 type Props = {

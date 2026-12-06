@@ -1,4 +1,4 @@
-# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (ab Orange) als Regen-Warnung.
+# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind, Wellen, Starkregen, Hitze und Kälte, Gelb zählt als kleines Ereignis.
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -13,10 +13,12 @@ AREAS_URL = 'https://api.ipma.pt/open-data/distrits-islands.json'
 SOURCE = 'IPMA'
 VALID = timedelta(hours=3)
 TZ = ZoneInfo('Europe/Lisbon')
-KINDS = {'Vento': ('wind', 'storm', 'Winter storm', ('orange', 'red')),
-         'Agitação Marítima': ('sea', 'storm', 'Winter storm', ('orange', 'red')),
-         'Precipitação': ('flood', 'flood', 'Heavy rain', ('orange', 'red'))}
-LEVELS = {'orange': 6.0, 'red': 9.0}
+KINDS = {'Vento': ('wind', 'storm', 'Winter storm'),
+         'Agitação Marítima': ('sea', 'storm', 'Winter storm'),
+         'Precipitação': ('flood', 'flood', 'Heavy rain'),
+         'Tempo Quente': ('heat', 'temperature', 'Heat warning'),
+         'Tempo Frio': ('cold', 'temperature', 'Cold warning')}
+LEVELS = {'yellow': 3.0, 'orange': 6.0, 'red': 9.0}
 AREAS_TTL = 86400
 _areas = None
 
@@ -55,7 +57,7 @@ def fetch(now=None):
             kind = KINDS.get(w['awarenessTypeName'])
             level = str(w['awarenessLevelID']).lower()
             area = where.get(str(w['idAreaAviso']))
-            if not kind or level not in kind[3] or not area:
+            if not kind or level not in LEVELS or not area:
                 continue
             start, end = local_time(w['startTime']), local_time(w['endTime'])
             if not start <= now < end:
@@ -63,9 +65,9 @@ def fetch(now=None):
             lat, lon, local = area
             ev = build(id=f"ipma-{kind[0]}-{clean(w['idAreaAviso'], 10)}", type=kind[1], lat=lat, lon=lon,
                        severity=LEVELS[level], ts=start, valid_until=min(end, now + VALID), source=SOURCE,
-                       props={'kind': kind[2], 'place': local, 'alert': level.capitalize()})
+                       props={'kind': kind[2], 'place': local, 'alert': level.capitalize()}, minor=level == 'yellow')
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        if ev and in_sea_box(lat, lon):
+        if ev and in_sea_box(lat, lon) and (ev.id not in out or ev.severity > out[ev.id].severity):
             out[ev.id] = ev
     return list(out.values())

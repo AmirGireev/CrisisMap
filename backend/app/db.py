@@ -31,7 +31,7 @@ def init():
     with closing(conn()) as c, c:
         c.execute('''CREATE TABLE IF NOT EXISTS events (
             id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, severity REAL,
-            ts TEXT, valid_until TEXT, source TEXT, props TEXT)''')
+            ts TEXT, valid_until TEXT, source TEXT, props TEXT, minor INTEGER NOT NULL DEFAULT 0)''')
         c.execute('''CREATE TABLE IF NOT EXISTS results (
             key TEXT PRIMARY KEY, ts TEXT, data TEXT)''')
         cols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
@@ -42,6 +42,8 @@ def init():
             c.execute('DELETE FROM events WHERE valid_until IS NULL')
         if 'ended_ts' not in cols:
             c.execute('ALTER TABLE events ADD COLUMN ended_ts TEXT')
+        if 'minor' not in cols:
+            c.execute('ALTER TABLE events ADD COLUMN minor INTEGER NOT NULL DEFAULT 0')
         # Kaputte Zeilen löschen
         c.execute("DELETE FROM events WHERE valid_until NOT LIKE '____-__-__T__:__:__Z'")
 
@@ -52,11 +54,11 @@ def upsert(events):
     for e in events:
         ev = e if isinstance(e, Event) else Event(**e)
         rows.append((ev.id, ev.type, ev.lat, ev.lon, ev.severity, iso(ev.ts), iso(ev.valid_until),
-                     ev.source, json.dumps(ev.props)))
+                     ev.source, json.dumps(ev.props), int(ev.minor)))
     init()
     with closing(conn()) as c, c:
         c.executemany('INSERT OR REPLACE INTO events (id, type, lat, lon, severity, ts, valid_until, '
-                      'source, props) VALUES (?,?,?,?,?,?,?,?,?)', rows)
+                      'source, props, minor) VALUES (?,?,?,?,?,?,?,?,?,?)', rows)
     return len(rows)
 
 
@@ -96,10 +98,12 @@ def load_result(key):
     return datetime.fromisoformat(r['ts'].replace('Z', '+00:00')), json.loads(r['data'])
 
 
-def list_events(type=None):
+def list_events(type=None, minor=False):
     init()
     q = 'SELECT * FROM events WHERE valid_until > ? AND ended_ts IS NULL'
     args = [iso(now())]
+    if not minor:
+        q += ' AND minor=0'
     if type:
         q += ' AND type=?'
         args.append(type)
@@ -107,12 +111,14 @@ def list_events(type=None):
         return [dict(r) for r in c.execute(q + ' ORDER BY ts', args)]
 
 
-def list_ended(type=None):
+def list_ended(type=None, minor=False):
     init()
     t = now()
     q = ('SELECT *, COALESCE(ended_ts, valid_until) AS ended_at FROM events '
          'WHERE COALESCE(ended_ts, valid_until) <= ? AND ts > ?')
     args = [iso(t), iso(t - timedelta(days=KEEP_DAYS))]
+    if not minor:
+        q += ' AND minor=0'
     if type:
         q += ' AND type=?'
         args.append(type)

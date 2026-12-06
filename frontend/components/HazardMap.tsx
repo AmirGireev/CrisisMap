@@ -26,7 +26,7 @@ setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url)
 
 type LngLat = { lng: number; lat: number };
 type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
-  props: unknown; near: unknown; ended_ts?: string };
+  props: unknown; near: unknown; ended_ts?: string; minor?: boolean };
 type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
 
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
@@ -152,7 +152,8 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   if (typeof near.km === 'number') rows.push([`Distance to ${near.name}`, `${near.km} km`]);
   rows.push(['Source', String(p.source)]);
   showPopup(map, lngLat, {
-    accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined, tag: endedAt ? 'Ended' : undefined,
+    accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined,
+    tag: endedAt ? 'Ended' : p.minor ? 'Minor' : undefined,
     big: storm ? storm.strength : Number(p.severity).toFixed(1), unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
     rows });
 }
@@ -473,12 +474,14 @@ function toItem(f: RawEvent, ended: boolean): EventItem {
     ended: ended ? String(p.ended_ts) : undefined };
 }
 
-async function loadEvents(map: MapLibreMap):
+const minorQuery = (minor: boolean) => (minor ? '?minor=true' : '');
+
+async function loadEvents(map: MapLibreMap, minor: boolean):
   Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
-  const res = await fetch(`${API}/events`);
+  const res = await fetch(`${API}/events${minorQuery(minor)}`);
   if (!res.ok) throw new Error(String(res.status));
   const data = await res.json();
-  const ended = await loadEnded(map);
+  const ended = await loadEnded(map, minor);
   const counts: Record<string, number> = {};
   const items: EventItem[] = [];
   let fires: FireFeature[] = [];
@@ -502,10 +505,10 @@ async function loadEvents(map: MapLibreMap):
   return { counts, items, fires, ended };
 }
 
-async function loadEnded(map: MapLibreMap): Promise<EventItem[]> {
+async function loadEnded(map: MapLibreMap, minor: boolean): Promise<EventItem[]> {
   let feats: RawEvent[] = [];
   try {
-    const res = await fetch(`${API}/events/ended`);
+    const res = await fetch(`${API}/events/ended${minorQuery(minor)}`);
     if (res.ok) feats = (await res.json()).features;
   } catch {
     feats = [];
@@ -554,6 +557,8 @@ export default function HazardMap() {
   const [testFires, setTestFires] = useState<TestFire[]>([]);
   const [placing, setPlacing] = useState(false);
   const testRef = useRef<TestFire[]>([]);
+  const minorRef = useRef(false);
+  const reloadRef = useRef<(() => void) | null>(null);
   const placeOn = placing && !summaryPicking && testFires.length < MAX_TEST_FIRES;
   const placingRef = useRef(false);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
@@ -639,11 +644,13 @@ export default function HazardMap() {
         stopPulse = startPulse(map);
         stopFlow = startRouteFlow(map, () => routeOk.current);
 
+        let seq = 0;
         const load = async () => {
+          const mine = ++seq;
           try {
             const [loaded, status] = await Promise.all([
-              loadEvents(map), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
-            if (!alive) return;
+              loadEvents(map, minorRef.current), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
+            if (!alive || mine !== seq) return;
             setCounts(loaded.counts);
             setEvents(loaded.items);
             setEndedEvents(loaded.ended);
@@ -656,6 +663,7 @@ export default function HazardMap() {
             if (alive) setReachable(false);
           }
         };
+        reloadRef.current = load;
         load();
         timer = setInterval(load, 60_000);
       });
@@ -741,6 +749,12 @@ export default function HazardMap() {
     });
     return () => { off = true; stop?.(); };
   }, []);
+
+  // Kleine Ereignisse
+  useEffect(() => {
+    minorRef.current = on.minor;
+    reloadRef.current?.();
+  }, [on.minor]);
 
   // Ebenen ein/aus
   useEffect(() => {

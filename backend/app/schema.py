@@ -15,7 +15,7 @@ class Strict(BaseModel):
 
 class Event(Strict):
     id: str = Field(min_length=1, max_length=200)
-    type: Literal['fire', 'earthquake', 'storm', 'flood']
+    type: Literal['fire', 'earthquake', 'storm', 'flood', 'temperature']
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     severity: float = Field(ge=0, le=10000, allow_inf_nan=False)
@@ -23,6 +23,7 @@ class Event(Strict):
     valid_until: datetime
     source: str = Field(min_length=1, max_length=40)
     props: dict = Field(default_factory=dict)
+    minor: bool = False
 
     @field_validator('ts', 'valid_until')
     @classmethod

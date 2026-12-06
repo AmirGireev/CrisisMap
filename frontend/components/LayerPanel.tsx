@@ -299,6 +299,7 @@ export default function LayerPanel(p: Props) {
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>More options</div>
+          <Row label="Show minor events" icon={<Icon name="spark" />} checked={on.minor} onChange={(v) => set('minor', v)} />
           <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
           <Row label="Fire replay" icon={<Icon name="history" />} checked={on.replay}
             onChange={(v) => set('replay', v)} />

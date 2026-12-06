@@ -69,7 +69,8 @@ def ingest(request: Request):
 
 def _event_feature(r, ended=False):
     props = {'id': r['id'], 'type': r['type'], 'severity': r['severity'], 'ts': r['ts'],
-             'valid_until': r['valid_until'], 'source': r['source'], 'props': json.loads(r['props'] or '{}')}
+             'valid_until': r['valid_until'], 'source': r['source'], 'props': json.loads(r['props'] or '{}'),
+             'minor': bool(r['minor'])}
     if ended:
         props['ended_ts'] = r['ended_at']
     if r['type'] == 'fire':
@@ -79,13 +80,13 @@ def _event_feature(r, ended=False):
 
 
 @app.get('/events')
-def events(type: str | None = None):
-    return {'type': 'FeatureCollection', 'features': [_event_feature(r) for r in db.list_events(type)]}
+def events(type: str | None = None, minor: bool = False):
+    return {'type': 'FeatureCollection', 'features': [_event_feature(r) for r in db.list_events(type, minor)]}
 
 
 @app.get('/events/ended')
-def events_ended(type: str | None = None):
-    return {'type': 'FeatureCollection', 'features': [_event_feature(r, True) for r in db.list_ended(type)]}
+def events_ended(type: str | None = None, minor: bool = False):
+    return {'type': 'FeatureCollection', 'features': [_event_feature(r, True) for r in db.list_ended(type, minor)]}
 
 
 @app.get('/status')
