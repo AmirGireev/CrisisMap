@@ -1,0 +1,15 @@
+# Lokale Postgres-Datenbank für Entwicklung und Tests, Start mit: docker compose up -d
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: crismap
+      POSTGRES_PASSWORD: crismap
+      POSTGRES_DB: crismap
+    ports:
+      - "5432:5432"
+    volumes:
+      - crismap-data:/var/lib/postgresql/data
+
+volumes:
+  crismap-data:

@@ -15,8 +15,6 @@ services:
         value: 3.13.5
       - key: AUTO_INGEST_ON_START
         value: "1"
-      - key: WILDGUARD_DB
-        value: /tmp/wildguard.db
       - key: DATABASE_URL
         sync: false
       - key: FIRMS_MAP_KEY

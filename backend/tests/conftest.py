@@ -1,9 +1,12 @@
 # Gemeinsame Test-Hilfen: Wegwerf-Datenbank, eine kleine Natura-2000-Testdatei und eine falsche Web-Antwort.
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import httpx
+import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from shapely.geometry import box, mapping
 
 from app import db
@@ -27,10 +30,28 @@ def natura(tmp_path, monkeypatch):
     natura_mod.load.cache_clear()
 
 
-@pytest.fixture
-def tmp_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 't.db'))
+TEST_URL = os.environ.get('TEST_DATABASE_URL') or 'postgresql://crismap:crismap@localhost:5432/crismap_test'
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _test_datenbank():
+    # Eigene Test-Datenbank anlegen
+    name = conninfo_to_dict(TEST_URL)['dbname']
+    assert name.endswith('_test'), 'Tests nur gegen eine Datenbank mit _test am Ende'
+    try:
+        with psycopg.connect(make_conninfo(TEST_URL, dbname='postgres'), autocommit=True, connect_timeout=5) as c:
+            if not c.execute('SELECT 1 FROM pg_database WHERE datname=%s', (name,)).fetchone():
+                c.execute(f'CREATE DATABASE "{name}"')
+    except psycopg.OperationalError as e:
+        pytest.exit(f'Postgres läuft nicht: docker compose up -d ({e})', returncode=1)
+
+
+@pytest.fixture(autouse=True)
+def tmp_db(monkeypatch):
+    monkeypatch.setenv('DATABASE_URL', TEST_URL)
     db.init()
+    with db.session() as c:
+        c.execute('TRUNCATE events, results')
     return db
 
 
@@ -53,9 +74,3 @@ class Resp:
     def raise_for_status(self):
         if self.status >= 400:
             raise httpx.HTTPStatusError('x', request=None, response=None)
-
-
-@pytest.fixture(autouse=True)
-def _kein_postgres(monkeypatch):
-    # Nie echte Datenbank
-    monkeypatch.delenv('DATABASE_URL', raising=False)

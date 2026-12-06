@@ -1,6 +1,4 @@
 # Tests für die Live-Quellen (FIRMS, IPMA-Erdbeben, GDACS), die Haltbarkeit der Ereignisse und /events (ohne Internet).
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -165,8 +163,8 @@ def test_aufraeumen_entfernt_erst_nach_sieben_tagen(tmp_db, uhr):
     assert tmp_db.purge_expired() == 0
     uhr['now'] = NOW + timedelta(days=8)
     assert tmp_db.purge_expired() == 1
-    with closing(db.conn()) as c:
-        assert [r['id'] for r in c.execute('SELECT id FROM events')] == ['lang']
+    with db.session() as c:
+        assert [r['id'] for r in c.execute('SELECT id FROM events').fetchall()] == ['lang']
 
 
 def test_beendete_bleiben_7_tage_als_rueckblick(tmp_db, uhr):
@@ -198,15 +196,6 @@ def test_wieder_gemeldeter_sturm_ist_wieder_aktiv(tmp_db, uhr):
     assert len(tmp_db.list_events()) == 1 and tmp_db.list_ended() == []
 
 
-def test_alte_tabelle_bekommt_spalte_fuer_das_ende(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 'alt.db'))
-    with closing(db.conn()) as c, c:
-        c.execute('CREATE TABLE events (id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, severity REAL, '
-                  'ts TEXT, valid_until TEXT, source TEXT, props TEXT)')
-    db.init()
-    assert 'ended_ts' in {r['name'] for r in db.conn().execute('PRAGMA table_info(events)')}
-
-
 def test_quelle_sync_entfernt_nur_verschwundene_derselben_quelle(tmp_db, uhr):
     tmp_db.upsert([make_event('s1', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3), source='GDACS'),
                    make_event('s2', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3), source='GDACS'),
@@ -215,30 +204,6 @@ def test_quelle_sync_entfernt_nur_verschwundene_derselben_quelle(tmp_db, uhr):
     assert {e['id'] for e in tmp_db.list_events()} == {'s1', 'f1'}
     assert tmp_db.sync_source('GDACS', []) == 1
     assert {e['id'] for e in tmp_db.list_events()} == {'f1'}
-
-
-def test_alte_tabelle_wird_umgestellt(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, 'DB', str(tmp_path / 'alt.db'))
-    with closing(sqlite3.connect(db.DB)) as c, c:
-        c.execute('CREATE TABLE events (id TEXT PRIMARY KEY, type TEXT, lat REAL, lon REAL, '
-                  'severity REAL, ts TEXT, props TEXT)')
-        c.execute("INSERT INTO events VALUES ('alt','fire',39.8,-8.0,5,'x','{}')")
-    db.init()
-    assert db.list_events() == []
-    db.upsert([make_event('neu', props={'a': 1})])
-    row = db.list_events()[0]
-    assert row['id'] == 'neu' and row['props'] == '{"a": 1}' and row['source'] == 'test'
-    assert row['valid_until'].endswith('Z') and row['ts'].endswith('Z')
-    assert TestClient(app).get('/events').json()['features'][0]['properties']['props'] == {'a': 1}
-    db.init()
-
-
-def test_kaputte_zeilen_werden_beim_start_entfernt(tmp_db):
-    with closing(db.conn()) as c, c:
-        c.execute("INSERT INTO events (id, type, lat, lon, severity, ts, valid_until, source, props) "
-                  "VALUES ('kaputt','fire',39,-8,1,'x','test','{}','x')")
-    db.init()
-    assert db.list_events() == []
 
 
 def test_sql_text_ist_nur_text(tmp_db):

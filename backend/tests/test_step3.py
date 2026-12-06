@@ -1,6 +1,5 @@
 # Tests für /health, Gebiet und Datenbank.
 import json
-from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,8 +40,8 @@ def _event(**kw):
 
 
 def _alle():
-    with closing(db.conn()) as c:
-        return [dict(r) for r in c.execute('SELECT * FROM events')]
+    with db.session() as c:
+        return c.execute('SELECT * FROM events').fetchall()
 
 
 def test_init_zweimal(tmp_db):
