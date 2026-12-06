@@ -139,7 +139,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
     box.append(big, textEl('div', `Detected ${timeAgo(p.ts)}`, 'cm-pop-small'),
       textEl('div', `Time: ${fullTime(p.ts)}`));
   }
-  if (p.type === 'flood') box.append(textEl('div', 'Heavy rain warning, not a confirmed flood.', 'cm-pop-small'));
+  if (storm?.kind === 'Heavy rain') box.append(textEl('div', 'Heavy rain warning, not a confirmed flood.', 'cm-pop-small'));
   if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
   box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
   new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
