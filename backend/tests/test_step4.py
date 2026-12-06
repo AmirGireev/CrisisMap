@@ -64,7 +64,7 @@ def test_firms_nur_portugal_mit_haltbarkeit(monkeypatch):
     e = out[0]
     assert e.type == 'fire' and e.severity == 12.5 and e.source == 'NASA FIRMS'
     assert e.ts == datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)
-    assert e.valid_until - e.ts == timedelta(hours=48)
+    assert e.valid_until - e.ts == timedelta(hours=24)
     assert out[1].ts == datetime(2026, 12, 1, 1, 42, tzinfo=timezone.utc)
     assert out[1].props == {'confidence': 'h'}
 
@@ -155,19 +155,21 @@ def test_ereignis_verschwindet_ohne_zutun(tmp_db, uhr):
     assert tmp_db.list_events() == []
 
 
-def test_aufraeumen_entfernt_abgelaufene(tmp_db, uhr):
+def test_aufraeumen_entfernt_erst_nach_sieben_tagen(tmp_db, uhr):
     tmp_db.upsert([make_event('kurz', ts=NOW, valid_until=NOW + timedelta(hours=1)),
-                   make_event('lang', ts=NOW, valid_until=NOW + timedelta(hours=48))])
+                   make_event('lang', ts=NOW, valid_until=NOW + timedelta(days=10))])
     uhr['now'] = NOW + timedelta(hours=2)
     assert tmp_db.purge_expired() == 0
     assert [e['id'] for e in tmp_db.list_events()] == ['lang']
-    uhr['now'] = NOW + timedelta(hours=1 + 49)
+    uhr['now'] = NOW + timedelta(days=6)
+    assert tmp_db.purge_expired() == 0
+    uhr['now'] = NOW + timedelta(days=8)
     assert tmp_db.purge_expired() == 1
     with closing(db.conn()) as c:
         assert [r['id'] for r in c.execute('SELECT id FROM events')] == ['lang']
 
 
-def test_beendete_bleiben_48_stunden_als_rueckblick(tmp_db, uhr):
+def test_beendete_bleiben_7_tage_als_rueckblick(tmp_db, uhr):
     tmp_db.upsert([make_event('kurz', 'earthquake', ts=NOW, valid_until=NOW + timedelta(hours=1)),
                    make_event('lang', ts=NOW, valid_until=NOW + timedelta(hours=48)),
                    make_event('s1', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3), source='GDACS')])
@@ -181,9 +183,9 @@ def test_beendete_bleiben_48_stunden_als_rueckblick(tmp_db, uhr):
     assert [e['id'] for e in tmp_db.list_ended('storm')] == ['s1']
     uhr['now'] = NOW + timedelta(hours=1 + 47)
     assert [e['id'] for e in tmp_db.list_ended()] == ['lang', 's1', 'kurz']
-    uhr['now'] = NOW + timedelta(hours=50)
-    assert [e['id'] for e in tmp_db.list_ended()] == ['lang']
-    uhr['now'] = NOW + timedelta(hours=100)
+    uhr['now'] = NOW + timedelta(days=6)
+    assert [e['id'] for e in tmp_db.list_ended()] == ['lang', 's1', 'kurz']
+    uhr['now'] = NOW + timedelta(days=8)
     assert tmp_db.list_ended() == []
 
 
@@ -258,7 +260,7 @@ def test_run_ein_fehler_stoppt_nicht(tmp_db, monkeypatch, capsys):
 
 
 def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
-    tmp_db.upsert([make_event('alt', ts=NOW - timedelta(days=5), valid_until=NOW - timedelta(days=3)),
+    tmp_db.upsert([make_event('alt', ts=NOW - timedelta(days=9), valid_until=NOW - timedelta(days=8)),
                    make_event('weg', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3),
                               source='GDACS')])
     monkeypatch.setattr(quakes, 'fetch', lambda: [])

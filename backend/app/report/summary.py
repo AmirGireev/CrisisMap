@@ -33,7 +33,7 @@ SAFE_PLACES = 4
 SAFE_MIN_KM = 5
 RECENT_FIRE_H = 6
 NOW_QUAKE_H = 6
-RECENT_HOURS = 48
+RECENT_HOURS = 24
 PER_IP_PER_MIN = 10
 ALL_PER_MIN = 60
 CACHE_SIZE = 64
@@ -51,7 +51,7 @@ SYSTEM = (
     'Explain technical words simply. Word every forecast as an estimate, for example "may" or "estimated". '
     'If everything is calm, say so plainly. '
     'Never tell the user whether to evacuate, to stay or what to do, and never say when or by what time anyone '
-    'should leave. If a "showing" field says "past_48_hours", say clearly that nothing is happening right now and '
+    'should leave. If a "showing" field says "past_24_hours", say clearly that nothing is happening right now and '
     'then describe the older events with when they happened. If it says "now" or "happening_now", talk only about '
     'those and do not mention older events. Only if the facts show that something is at '
     'risk (villages at risk, a protected area that may be reached, the chosen spot near a fire or inside an '
@@ -63,7 +63,7 @@ SYSTEM = (
 TASKS = {
     'overview': 'Summarize the current situation in Portugal: wildfires, protected areas that may be reached, '
                 'villages at risk, earthquakes and storms. Only if nothing is happening right now in one of these '
-                'categories, you may mention what happened in the last 48 hours.',
+                'categories, you may mention what happened in the last 24 hours.',
     'fires': 'Do not explain what the fires are. If fires are burning now, say how many and, for the largest ones, '
              'the nearest village, when the fire was first detected and when it was last detected, and where the '
              'fire is heading. If no fire is burning now but older ones are listed, say that nothing is burning '
@@ -80,10 +80,10 @@ TASKS = {
               'the direction. If there are no active fires, say that nothing needs to be escaped from. If a '
               'fastest route is in the facts, add its drive time.',
     'quakes': 'Do not explain the earthquake layer. Say which earthquakes are listed (how many, the strongest, '
-              'where, how long ago). If none are listed, say there were none in the last 48 hours.',
+              'where, how long ago). If none are listed, say there were none in the last 24 hours.',
     'storms': 'Do not explain the storm layer. Say which storms are active now: whether each is a winter storm or '
               'a tropical storm, where it is and how strong it is. Never give storm names. If none is active but recently '
-              'ended ones are listed, say that no storm is active now and which ones ended in the last 48 hours. '
+              'ended ones are listed, say that no storm is active now and which ones ended in the last 24 hours. '
               'If nothing is listed, say so.',
     'data': 'Say where the data comes from, how fresh it is and what its limits are.',
     'spot': 'Describe the chosen spot: the nearest town and how far away it is, whether it is currently in danger '
@@ -108,7 +108,7 @@ NEEDS_FORECAST = {'overview', 'fires', 'protected', 'forecast', 'escape', 'spot'
 
 ABOUT = {
     'coverage': 'Mainland Portugal and the sea in front of it only.',
-    'fires': 'Fires are satellite hotspots from NASA FIRMS (VIIRS), kept for 48 hours. Nearby hotspots are grouped '
+    'fires': 'Fires are satellite hotspots from NASA FIRMS (VIIRS), shown as current for 24 hours. Nearby hotspots are grouped '
              'into one fire. They can be delayed by hours. A fire counts as still detected if its last detection '
              'is less than 6 hours old.',
     'protected_areas': 'Natura 2000 is the European network of protected nature areas. "May be reached" means the '
@@ -123,7 +123,7 @@ ABOUT = {
                        'that grows with time (3, 6 and 12 hours). It was not yet checked against real fires.',
     'escape': 'Safe places are the nearest places outside the estimated fire zones (next 12 hours) and at least 5 km '
               'away from any fire. Distances are straight lines, not drive times. Estimates only.',
-    'earthquakes': 'IPMA earthquakes of magnitude 2.0 and up, kept for 7 days.',
+    'earthquakes': 'IPMA earthquakes of magnitude 2.0 and up, shown as current for 24 hours.',
     'storms': 'Storms are GDACS tropical storms and IPMA orange or red wind or high-wave warnings (Atlantic '
               'winter storms) that are currently active. IPMA warnings are called winter storms and name the region, storms have no names here.',
     'sources': 'NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
@@ -191,7 +191,7 @@ def _showing(current, older):
     if current:
         return 'now'
     if older:
-        return 'past_48_hours'
+        return 'past_24_hours'
     return 'none'
 
 
@@ -321,7 +321,7 @@ def _split_quakes(rows):
     if fresh:
         return 'happening_now', fresh
     if past:
-        return 'past_48_hours', past
+        return 'past_24_hours', past
     return 'none', []
 
 

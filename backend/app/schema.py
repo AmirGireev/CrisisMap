@@ -130,18 +130,25 @@ class SummaryRequest(Strict):
         return self
 
 
-class SimulateRequest(Strict):
-    speed_factor: float = Field(ge=0.5, le=3, allow_inf_nan=False)
-    turn_deg: float = Field(ge=-180, le=180, allow_inf_nan=False)
-    quick: bool = False
-
-
 class TestPoint(Strict):
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
 
 class TestFiresRequest(Strict):
+    points: list[TestPoint] = Field(min_length=1, max_length=5)
+
+
+class SimulateRequest(Strict):
+    speed_factor: float = Field(ge=0.5, le=3, allow_inf_nan=False)
+    turn_deg: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    quick: bool = False
+    points: list[TestPoint] = Field(default_factory=list, max_length=5)
+
+
+class EscapeTestRequest(Strict):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     points: list[TestPoint] = Field(min_length=1, max_length=5)
 
 

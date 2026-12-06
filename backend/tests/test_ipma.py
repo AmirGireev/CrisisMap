@@ -109,7 +109,7 @@ def test_erdbeben_ab_staerke_2_im_gebiet(monkeypatch):
     q = next(e for e in out if e.severity == 3.2)
     assert q.type == 'earthquake' and q.source == quakes.SEISMIC and q.id.startswith('ipma-quake-2026-12-01T10:00:00')
     assert q.props == {'place': 'Golfo de Cádiz', 'depth_km': 10.0}
-    assert q.valid_until - q.ts == timedelta(days=7)
+    assert q.valid_until - q.ts == timedelta(hours=24)
     mafra = next(e for e in out if e.severity == 2.0)
     assert mafra.props == {'place': 'E Mafra'}
 

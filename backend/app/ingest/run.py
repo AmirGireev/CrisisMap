@@ -9,7 +9,7 @@ from app.ingest import firms, gdacs, ipma, quakes
 from app.routing import precompute
 
 load_dotenv()
-HISTORY_HOURS = 48
+HISTORY_HOURS = 24
 
 
 def remember_ended_storms(active_ids, source=None):

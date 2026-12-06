@@ -1,4 +1,4 @@
-# Holt aktuelle Erdbeben des IPMA ab Stärke 2,0 für Portugal und das Küstenmeer, gültig 7 Tage.
+# Holt aktuelle Erdbeben des IPMA ab Stärke 2,0 für Portugal und das Küstenmeer, gültig 24 Stunden.
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -10,8 +10,8 @@ from app.region import in_sea_box
 URL = 'https://api.ipma.pt/open-data/observation/seismic/7.json'
 SEISMIC = 'IPMA seismic'
 MIN_MAG = 2.0
-VALID = timedelta(days=7)
-WINDOW = VALID + timedelta(days=2)
+VALID = timedelta(hours=24)
+WINDOW = timedelta(days=8)
 
 
 def fetch(now=None):

@@ -48,7 +48,6 @@ function PlacingCard({ count, onDone }: { count: number; onDone: () => void }) {
         <strong>Place test fires ({count}/{MAX_TEST_FIRES})</strong>
         <button className={styles.link} onClick={onDone}>Done</button>
       </div>
-      <div>Click on the map. Only you see them, they vanish on reload.</div>
       <div className={styles.note}>Turn on Forecast to see how they spread (estimate).</div>
     </div>
   );

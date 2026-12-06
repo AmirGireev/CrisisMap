@@ -14,7 +14,7 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, leaveText, placeName,
+  MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
   replayLabel, stormInfo, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
@@ -126,7 +126,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
     new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
     return;
   }
-  const endedAt = typeof p.ended_ts === 'string' ? p.ended_ts : null;
+  const endedAt = typeof p.ended_ts === 'string' && !isOneOff(p.type) ? p.ended_ts : null;
   const sub = [where, endedAt ? 'ended' : ''].filter(Boolean).join(' · ');
   box.append(textEl('strong', storm ? storm.kind : (t?.short ?? p.type), 'cm-pop-title'));
   if (sub) box.append(textEl('div', sub, 'cm-pop-type'));
@@ -434,10 +434,12 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
+const testPoints = (list: TestFire[]) => list.map(({ lat, lon }) => ({ lat, lon }));
+
 function testFeature(t: TestFire): FireFeature {
   const start = Date.parse(t.at);
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
-    properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, valid_until: new Date(start + 48 * 3_600_000).toISOString(),
+    properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, valid_until: new Date(start + 24 * 3_600_000).toISOString(),
       source: 'Test fire, only visible to you', props: { test: true }, near: null, life: 0, ageH: 0 } } as FireFeature;
 }
 
@@ -648,7 +650,11 @@ export default function HazardMap() {
 
       const requestEscape = async (lng: number, lat: number, token: number) => {
         try {
-          const res = await fetch(`${API}/escape?lat=${lat}&lon=${lng}`);
+          const tests = testRef.current;
+          const res = tests.length
+            ? await fetch(`${API}/escape/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ lat, lon: lng, points: testPoints(tests) }) })
+            : await fetch(`${API}/escape?lat=${lat}&lon=${lng}`);
           if (!res.ok) throw new Error(String(res.status));
           const r = await res.json();
           if (!alive || token !== escapeToken.current) return;
@@ -672,6 +678,7 @@ export default function HazardMap() {
         if (placingRef.current) {
           const fire = { id: `test-${Date.now()}`, lon: e.lngLat.lng, lat: e.lngLat.lat, at: new Date().toISOString() };
           setTestFires((list) => (list.length >= MAX_TEST_FIRES ? list : [...list, fire]));
+          setPlacing(false);
           return;
         }
         if (summaryPickRef.current) {
@@ -900,7 +907,8 @@ export default function HazardMap() {
     const ask = async (quick: boolean) => {
       const res = await fetch(`${API}/simulate`, { method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ speed_factor: simSpeed, turn_deg: simTurn, quick }) });
+        body: JSON.stringify({ speed_factor: simSpeed, turn_deg: simTurn, quick,
+          ...(testFires.length ? { points: testPoints(testFires) } : {}) }) });
       if (!res.ok) throw new Error(String(res.status));
       return res.json();
     };
@@ -916,7 +924,7 @@ export default function HazardMap() {
       }
     }, 400);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [on.sim, simSpeed, simTurn, fireCount]);
+  }, [on.sim, simSpeed, simTurn, fireCount, testFires]);
 
   const changeSim = (speed: number, turn: number) => {
     setSimSpeed(speed);
@@ -955,7 +963,15 @@ export default function HazardMap() {
     const load = async () => {
       let next = 60_000;
       try {
-        const res = await fetch(`${API}/warnings`);
+        if (testFires.length) setWarnNote('Calculating warnings...');
+        const res = testFires.length
+          ? await fetch(`${API}/warnings/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ points: testPoints(testFires) }) })
+          : await fetch(`${API}/warnings`);
+        if (res.status === 422) {
+          if (alive) setWarnNote('Test fires must be on land.');
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
         const r = await res.json();
         if (!alive) return;
@@ -968,7 +984,7 @@ export default function HazardMap() {
     };
     load();
     return () => { alive = false; clearTimeout(t); };
-  }, [ready, on.warn, fireCount, simWarn]);
+  }, [ready, on.warn, fireCount, simWarn, testFires]);
 
   // Schutzgebiete laden
   useEffect(() => {

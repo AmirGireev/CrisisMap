@@ -1,4 +1,4 @@
-# Holt Brand-Hotspots der NASA (FIRMS), nur an Land in Portugal, gültig 48 Stunden.
+# Holt Brand-Hotspots der NASA (FIRMS), nur an Land in Portugal, gültig 24 Stunden.
 import csv
 import io
 import os
@@ -9,10 +9,10 @@ import httpx
 from app.ingest.common import build, clean
 from app.region import BBOX_LAND, bbox_str, in_land
 
-VALID = timedelta(hours=48)
+VALID = timedelta(hours=24)
 
 
-def fetch(days=1):
+def fetch(days=5):
     key = os.environ['FIRMS_MAP_KEY']
     url = (f'https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/'
            f'VIIRS_SNPP_NRT/{bbox_str(BBOX_LAND)}/{days}')

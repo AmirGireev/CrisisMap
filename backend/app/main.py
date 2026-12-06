@@ -1,4 +1,4 @@
-# Startpunkt der API mit /health, /ingest, /events, /forecast, /forecast/test, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
+# Startpunkt der API mit /health, /ingest, /events, /forecast, /forecast/test, /escape/test, /warnings/test, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
 import asyncio
 import json
 import os
@@ -11,14 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 
-from app import db, services, simulation
+from app import db, services, simulation, testfires
 from app.region import in_land
 from app.ingest import trigger
 from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
 from app.report import summary
-from app.schema import SimulateRequest, SummaryRequest, TestFiresRequest
+from app.schema import EscapeTestRequest, SimulateRequest, SummaryRequest, TestFiresRequest
 
 load_dotenv()
 
@@ -128,11 +128,10 @@ def protected_alerts():
 @app.post('/forecast/test')
 def forecast_test(body: TestFiresRequest):
     # Test-Brände
-    extra = [{'lat': round(p.lat, 3), 'lon': round(p.lon, 3), 'severity': 20.0, 'ts': None}
-             for p in body.points if in_land(p.lat, p.lon)]
+    extra = testfires.extra_points(body.points)
     if not extra:
         return JSONResponse({'detail': 'Test fires must be on land.'}, status_code=422)
-    forecast = services.build_forecast(db.list_events('fire') + extra)
+    forecast = services.build_forecast(testfires.all_points(extra))
     return {'zones': services.to_geojson(forecast), 'alerts': natura.alerts(forecast)}
 
 
@@ -149,6 +148,32 @@ def escape(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180
     except Exception as e:
         print('Route fehlgeschlagen -', type(e).__name__, e)
         return {'state': 'unavailable'}
+
+
+@app.post('/escape/test')
+def escape_test(body: EscapeTestRequest):
+    extra = testfires.extra_points(body.points)
+    if not extra:
+        return JSONResponse({'detail': 'Test fires must be on land.'}, status_code=422)
+    if not in_land(body.lat, body.lon):
+        return {'state': 'outside'}
+    try:
+        return routing.escape_route((body.lon, body.lat), testfires.zones(extra))
+    except Exception as e:
+        print('Test-Route fehlgeschlagen -', type(e).__name__, e)
+        return {'state': 'unavailable'}
+
+
+@app.post('/warnings/test')
+def warnings_test(body: TestFiresRequest):
+    extra = testfires.extra_points(body.points)
+    if not extra:
+        return JSONResponse({'detail': 'Test fires must be on land.'}, status_code=422)
+    try:
+        return testfires.warnings(extra)
+    except Exception as e:
+        print('Test-Warnungen fehlgeschlagen -', type(e).__name__, e)
+        return {'state': 'unavailable', 'places': []}
 
 
 @app.get('/warnings')
@@ -172,13 +197,14 @@ _sim_lock = asyncio.Lock()
 @app.post('/simulate')
 async def simulate(body: SimulateRequest, request: Request):
     speed, turn = simulation.snap(body)
+    extra = testfires.extra_points(body.points)
     try:
         if body.quick:
-            return await run_in_threadpool(simulation.quick, speed, turn)
+            return await run_in_threadpool(simulation.quick, speed, turn, extra)
         async with _sim_lock:
             if await request.is_disconnected():
                 return {'state': 'cancelled'}
-            return await run_in_threadpool(simulation.simulate, speed, turn)
+            return await run_in_threadpool(simulation.simulate, speed, turn, extra)
     except Exception as e:
         print('Simulation fehlgeschlagen -', type(e).__name__, e)
         return {'state': 'unavailable'}

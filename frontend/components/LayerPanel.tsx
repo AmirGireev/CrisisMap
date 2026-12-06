@@ -5,7 +5,7 @@ import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
-  MAX_TEST_FIRES, clockTime, speedText, timeAgo, turnText, uniqueAlerts, windText,
+  MAX_TEST_FIRES, clockTime, isOneOff, speedText, timeAgo, turnText, uniqueAlerts, windText,
   type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
 
@@ -68,12 +68,10 @@ function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onP
 }) {
   return (
     <div className={styles.row}>
-      <button className={styles.rowButton} onClick={onToggle} aria-expanded={open}
+      <button className={`${styles.rowButton} ${styles.rowButtonStart}`} onClick={onToggle} aria-expanded={open}
         aria-label={`${type.label}: show or hide the list`}>
         <span className={styles.icon} style={{ color: type.color }}><Icon name={type.key} /></span>
         <span className={styles.rowLabel}>{type.label}</span>
-        <span className={styles.badge}>{badge}</span>
-        <span className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}><Icon name="chevron" size={14} /></span>
       </button>
       {onPlace && (
         <button className={`${styles.plus} ${placing ? styles.plusOn : ''}`} onClick={onPlace} aria-pressed={placing}
@@ -81,6 +79,10 @@ function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onP
           {placing ? '✓' : '+'}
         </button>
       )}
+      <button className={`${styles.rowButton} ${styles.rowButtonEnd}`} onClick={onToggle} tabIndex={-1} aria-hidden="true">
+        <span className={styles.badge}>{badge}</span>
+        <span className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}><Icon name="chevron" size={14} /></span>
+      </button>
       <input className={styles.switch} type="checkbox" checked={checked} aria-label={`Show ${type.label} on the map`}
         onChange={(e) => onChange(e.target.checked)} />
     </div>
@@ -109,7 +111,7 @@ function TestList({ tests, onFlyTo, onRemove, onClear }: {
         </div>
       ))}
       <button className={styles.reset} onClick={onClear}>Remove all test fires</button>
-      <div className={styles.note}>Forecast and protected-area alerts include them. Villages, routes and the AI assistant do not.</div>
+      <div className={styles.note}>Forecast, protected-area alerts, escape routes, village warnings and wind change include them. The AI assistant does not.</div>
     </>
   );
 }
@@ -128,19 +130,22 @@ function EventList({ groups, ended, type, now, onPick, tests }: {
         <span className={styles.eventTitle}>{g.title}</span>
         <span className={styles.eventMeta}>
           {g.count > 1 ? `${g.count} hotspots · ` : ''}
-          {isEnded && g.ended ? `ended ${timeAgo(g.ended, now)}` : timeAgo(g.newest, now)} · {g.detail ?? `strength ${g.severity.toFixed(1)}`}
+          {isEnded && g.ended && !isOneOff(g.type) ? `ended ${timeAgo(g.ended, now)}` : timeAgo(g.newest, now)} · {g.detail ?? `strength ${g.severity.toFixed(1)}`}
         </span>
       </span>
     </button>
   );
   return (
     <div className={styles.events}>
-      {type.id === 'flood' && <div className={styles.note}>Heavy rain warnings (orange or red), not confirmed floods.</div>}
       {shown.length === 0 && <div className={styles.note}>Nothing active right now.</div>}
       {shown.slice(0, MAX_LISTED).map((g) => row(g, false))}
       {shown.length > MAX_LISTED && <div className={styles.note}>and {shown.length - MAX_LISTED} more</div>}
       {tests}
-      {past.length > 0 && <div className={styles.endedTitle}>Ended in the last 48 h (hollow rings on the map)</div>}
+      {past.length > 0 && (
+        <div className={styles.endedTitle}>
+          {isOneOff(type.id) ? 'In the last 7 days' : 'Ended in the last 7 days'} (hollow rings on the map)
+        </div>
+      )}
       {past.slice(0, MAX_LISTED).map((g) => row(g, true))}
       {past.length > MAX_LISTED && <div className={styles.note}>and {past.length - MAX_LISTED} more</div>}
     </div>

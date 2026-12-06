@@ -487,3 +487,12 @@
 .eventRemove:hover {
   background: rgba(255, 255, 255, 0.14);
 }
+
+.rowButtonStart {
+  flex: none;
+}
+
+.rowButtonEnd {
+  align-self: stretch;
+  justify-content: flex-end;
+}

@@ -1,7 +1,7 @@
 # Rechnet Prognose, Schutzgebiets-Alarme und Orts-Warnungen für die aktuelle Lage und für ein Was-wäre-wenn mit anderem Wind.
 import time
 
-from app import db, services
+from app import db, services, testfires
 from app.protected import natura
 from app.report import gemini
 from app.routing import precompute
@@ -39,31 +39,33 @@ def _scenario(speed, turn):
     return {'speed_factor': speed, 'turn_deg': turn} if (speed, turn) != (1.0, 0.0) else None
 
 
-def quick(speed, turn):
+def quick(speed, turn, extra=()):
     # Schneller Teil
-    points = db.list_events('fire')
+    points = testfires.all_points(list(extra))
     if not points:
         return {'state': 'no_fire'}
-    after = situation(points, speed, turn, warnings={'state': 'computing', 'places': []})
+    computing = {'state': 'computing', 'places': []}
+    after = situation(points, speed, turn, warnings=computing)
     if not after['forecast']:
         return {'state': 'unavailable'}
-    before = situation(points, warnings=precompute.warnings())
+    before = situation(points, warnings=computing if extra else precompute.warnings())
     return {'state': 'ok', 'params': {'speed_factor': speed, 'turn_deg': turn},
             'before': _view(before), 'after': _view(after), 'report': None}
 
 
-def simulate(speed, turn):
-    points = db.list_events('fire')
+def simulate(speed, turn, extra=()):
+    points = testfires.all_points(list(extra))
     if not points:
         return {'state': 'no_fire'}
-    key = (speed, turn, tuple(sorted(p['id'] for p in points)))
+    key = (speed, turn, tuple(sorted(p['id'] for p in points if 'id' in p)),
+           tuple(sorted((p['lat'], p['lon']) for p in extra)))
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < CACHE_TTL:
         return hit[1]
     after = situation(points, speed, turn, max_places=SIM_PLACES)
     if not after['forecast']:
         return {'state': 'unavailable'}
-    before = situation(points, warnings=precompute.warnings())
+    before = situation(points, warnings=testfires.warnings(list(extra)) if extra else precompute.warnings())
     out = {'state': 'ok', 'params': {'speed_factor': speed, 'turn_deg': turn},
            'before': _view(before), 'after': _view(after),
            'report': gemini.report(gemini.facts(points, after['forecast'], after['alerts'], after['warnings'],

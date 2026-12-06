@@ -1,4 +1,4 @@
-# Speichert Ereignisse in SQLite, mit Haltbarkeit (valid_until); Beendete bleiben noch 48 Stunden als Rückblick.
+# Speichert Ereignisse in SQLite, mit Haltbarkeit (valid_until); Ältere bleiben bis 7 Tage nach dem Ereignis als Rückblick.
 import json
 import os
 import sqlite3
@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.schema import Event
 
-ENDED_HOURS = 48
+KEEP_DAYS = 7
 
 DB = os.environ.get('WILDGUARD_DB') or os.path.join(
     os.path.dirname(__file__), '..', 'wildguard.db')
@@ -62,9 +62,10 @@ def upsert(events):
 
 def purge_expired():
     init()
-    cutoff = iso(now() - timedelta(hours=ENDED_HOURS))
+    t = now()
     with closing(conn()) as c, c:
-        return c.execute('DELETE FROM events WHERE COALESCE(ended_ts, valid_until) <= ?', (cutoff,)).rowcount
+        return c.execute('DELETE FROM events WHERE ts <= ? AND COALESCE(ended_ts, valid_until) <= ?',
+                         (iso(t - timedelta(days=KEEP_DAYS)), iso(t))).rowcount
 
 
 def sync_source(source, keep_ids):
@@ -110,8 +111,8 @@ def list_ended(type=None):
     init()
     t = now()
     q = ('SELECT *, COALESCE(ended_ts, valid_until) AS ended_at FROM events '
-         'WHERE COALESCE(ended_ts, valid_until) <= ? AND COALESCE(ended_ts, valid_until) > ?')
-    args = [iso(t), iso(t - timedelta(hours=ENDED_HOURS))]
+         'WHERE COALESCE(ended_ts, valid_until) <= ? AND ts > ?')
+    args = [iso(t), iso(t - timedelta(days=KEEP_DAYS))]
     if type:
         q += ' AND type=?'
         args.append(type)

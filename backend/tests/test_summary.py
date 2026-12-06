@@ -143,7 +143,7 @@ def test_alte_braende_nur_wenn_gerade_keiner_brennt(lage):
         w = summary.build_facts('fires')['wildfires']
     finally:
         db.now = tmp
-    assert w['showing'] == 'past_48_hours' and w['fire_clusters'] == 2
+    assert w['showing'] == 'past_24_hours' and w['fire_clusters'] == 2
 
 
 def test_keine_braende_zeigt_none(tmp_db):
@@ -173,16 +173,16 @@ def test_fluchtorte_am_ort(lage, monkeypatch):
     assert 'escape' not in summary.build_facts('escape', SPOT_FIRE)
 
 
-def test_erdbeben_der_letzten_48_stunden(lage):
-    lage.upsert([make_event('q3', 'earthquake', 38.0, -9.0, 2.6, props={'place': 'Alt'}, ts=db.now() - timedelta(hours=60)),
-                 make_event('q4', 'earthquake', 38.1, -9.1, 2.7, props={'place': 'Gestern'}, ts=db.now() - timedelta(hours=20))])
+def test_erdbeben_der_letzten_24_stunden(lage):
+    lage.upsert([make_event('q3', 'earthquake', 38.0, -9.0, 2.6, props={'place': 'Alt'}, ts=db.now() - timedelta(hours=40)),
+                 make_event('q4', 'earthquake', 38.1, -9.1, 2.7, props={'place': 'Gestern'}, ts=db.now() - timedelta(hours=10))])
     q = summary.build_facts('quakes')['earthquakes']
     assert q['showing'] == 'happening_now' and q['total_shown'] == 2 and 'total_last_7_days' not in q
     tmp = db.now
     try:
         db.now = lambda: tmp() + timedelta(hours=10)
         q = summary.build_facts('quakes')['earthquakes']
-        assert q['showing'] == 'past_48_hours' and q['total_shown'] == 3
+        assert q['showing'] == 'past_24_hours' and q['total_shown'] == 3
         db.now = lambda: tmp() + timedelta(hours=100)
         q = summary.build_facts('quakes')['earthquakes']
     finally:
@@ -190,7 +190,7 @@ def test_erdbeben_der_letzten_48_stunden(lage):
     assert q['showing'] == 'none' and q['quakes'] == []
 
 
-def test_erdbeben_der_letzten_48_stunden_am_ort(lage):
+def test_erdbeben_der_letzten_24_stunden_am_ort(lage):
     e = summary.build_facts('quakes', SPOT_FIRE)['selected_spot']['earthquakes']
     assert e['showing'] == 'happening_now' and e['count_within_100_km'] == 1 and e['strongest']['magnitude'] == 2.8
 
@@ -203,7 +203,7 @@ def test_ort_nahe_am_feuer_hat_zeiten(lage):
 def test_aufgaben_erklaeren_nichts_unnoetiges():
     for topic in ('fires', 'forecast', 'villages', 'quakes', 'storms'):
         assert 'Do not explain' in summary.TASKS[topic]
-    assert 'last 48 hours' in summary.TASKS['quakes'] and 'last 48 hours' in summary.TASKS['storms']
+    assert 'last 24 hours' in summary.TASKS['quakes'] and 'last 24 hours' in summary.TASKS['storms']
     assert 'Do not say when to leave' in summary.TASKS['villages'] and 'never say when' in summary.SYSTEM
     assert 'wildfires' in summary.TASKS['overview'] and 'Do not explain' not in summary.TASKS['protected']
 
@@ -224,7 +224,7 @@ def test_sturm_rueckblick_nur_ohne_aktiven_sturm(tmp_db):
              'ended_ts': db.iso(db.now() - timedelta(hours=60))}]
     tmp_db.save_result('storm_history', hist)
     s = summary.build_facts('storms')['storms']
-    assert s['showing'] == 'past_48_hours' and [x['region'] for x in s['storms']] == ['Lisboa']
+    assert s['showing'] == 'past_24_hours' and [x['region'] for x in s['storms']] == ['Lisboa']
     assert s['storms'][0]['ended_hours_ago'] == 5.0
     assert summary.build('storms')[1] == [{'lat': 36.0, 'lon': -12.0}]
     tmp_db.upsert([make_event('s1', 'storm', 36.5, -11.0, 4.0, props={'kind': 'Tropical storm', 'wind_kmh': 90})])
@@ -234,7 +234,7 @@ def test_sturm_rueckblick_nur_ohne_aktiven_sturm(tmp_db):
 
 
 def test_kein_sturm_zeigt_none(tmp_db):
-    assert summary.build_facts('storms')['storms'] == {'showing': 'none', 'look_back_hours': 48, 'total_shown': 0, 'storms': []}
+    assert summary.build_facts('storms')['storms'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'storms': []}
 
 
 def test_wind_thema_ohne_ort(lage):
@@ -255,8 +255,8 @@ def test_uebersicht_hat_alles(lage):
 
 def test_fakten_ohne_ereignisse(tmp_db):
     f = summary.build_facts('overview')
-    assert f['wildfires']['fires'] == [] and f['earthquakes'] == {'showing': 'none', 'look_back_hours': 48, 'total_shown': 0, 'quakes': [], 'total_last_7_days': 0}
-    assert f['storms'] == {'showing': 'none', 'look_back_hours': 48, 'total_shown': 0, 'storms': []} and f['villages']['state'] == 'computing'
+    assert f['wildfires']['fires'] == [] and f['earthquakes'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'quakes': [], 'total_last_7_days': 0}
+    assert f['storms'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'storms': []} and f['villages']['state'] == 'computing'
     assert f['data_last_updated_local_time'] is None
 
 
@@ -310,9 +310,9 @@ def test_ort_ausserhalb_portugals(lage):
 def test_ort_ohne_feuer_ist_ruhig(tmp_db, monkeypatch):
     monkeypatch.setattr(summary.routing, 'escape_route', lambda *a: pytest.fail('Route ohne Feuer'))
     s = summary.build_facts('spot', SPOT_FIRE)['selected_spot']
-    assert s['wildfires'] == {'showing': 'none', 'look_back_hours': 48, 'active_fires_in_portugal': 0}
+    assert s['wildfires'] == {'showing': 'none', 'look_back_hours': 24, 'active_fires_in_portugal': 0}
     assert s['village_warning']['checked'] is False and 'no active wildfires' in s['village_warning']['reason']
-    assert s['earthquakes']['count_within_100_km'] == 0 and s['storms'] == {'showing': 'none', 'look_back_hours': 48, 'storms_total': 0}
+    assert s['earthquakes']['count_within_100_km'] == 0 and s['storms'] == {'showing': 'none', 'look_back_hours': 24, 'storms_total': 0}
     assert s['escape_route']['state'] == 'no_fire'
 
 
@@ -625,7 +625,7 @@ def test_natura_center(natura):
     assert natura_mod.center('PTX') is None
 
 
-def test_beendete_stuerme_werden_48_stunden_gemerkt(tmp_db):
+def test_beendete_stuerme_werden_24_stunden_gemerkt(tmp_db):
     from app.ingest import run as run_mod
     tmp_db.upsert([make_event('gdacs-1', 'storm', 36.0, -12.0, 3.0, props={'kind': 'Tropical storm', 'wind_kmh': 80})])
     run_mod.remember_ended_storms({'gdacs-1'})

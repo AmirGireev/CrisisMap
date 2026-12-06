@@ -50,7 +50,7 @@ export function windText(kmh: number, from: number): string {
 export type WindInfo = { kmh: number; from: number };
 export type WindSource = WindInfo & { lon: number; lat: number };
 
-export const REPLAY_HOURS = 48;
+export const REPLAY_HOURS = 24;
 
 export function replayLabel(hoursAgo: number, now: number): string {
   if (hoursAgo <= 0) return 'Showing the situation now';
@@ -73,6 +73,10 @@ export function stormInfo(props: Record<string, unknown>, lat: number, lon: numb
   if (wind > 0) parts.push(`${Math.round(wind)} km/h wind`);
   if (typeof props.alert === 'string' && props.alert) parts.push(`${props.alert.toLowerCase()} alert level`);
   return { title: `${kind}, ${where}`, kind, where, strength: parts.join(', ') || 'strength unknown' };
+}
+
+export function isOneOff(type: unknown): boolean {
+  return type === 'fire' || type === 'earthquake';
 }
 
 export function hasStormInfo(type: unknown): boolean {
