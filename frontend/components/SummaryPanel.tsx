@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import Icon from './Icons';
 import styles from './SummaryPanel.module.css';
-import { API } from './mapConfig';
+import { API, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
 type Topic = { id: string; label: string; desc: string; icon: string };
-type Result = { title: string; text: string; spot: boolean; ok: boolean };
+type Result = { title: string; text: string; spot: boolean; ok: boolean; tests: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
 type Props = {
@@ -16,6 +16,7 @@ type Props = {
   onPick: () => void;
   onClearSpot: () => void;
   onFocus: (points: Focus[]) => void;
+  testFires: TestFire[];
 };
 
 const STORAGE_KEY = 'crismap-ai';
@@ -51,7 +52,7 @@ function readSwitch(): boolean {
   }
 }
 
-export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFocus }: Props) {
+export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFocus, testFires }: Props) {
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<Size>({ w: null, h: null });
   const boxRef = useRef<HTMLDivElement>(null);
@@ -61,6 +62,8 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const testRef = useRef(testFires);
+  useEffect(() => { testRef.current = testFires; });
 
   const load = useCallback(async (topic: { id: string; label: string }, at: { lng: number; lat: number } | null) => {
     pending.current?.abort();
@@ -70,11 +73,13 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     setActive(topic.id);
     setOpen(false);
     onFocus([]);
-    const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, spot: at !== null, ok });
+    const tests = testRef.current.map(({ lat, lon }) => ({ lat, lon }));
+    const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, spot: at !== null, ok, tests: tests.length > 0 });
     try {
       const res = await fetch(`${API}/summary`, { method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.id, ...(at ? { lat: at.lat, lon: at.lng } : {}) }) });
+        body: JSON.stringify({ topic: topic.id, ...(at ? { lat: at.lat, lon: at.lng } : {}),
+          ...(tests.length ? { points: tests } : {}) }) });
       if (res.status === 429) {
         show('Too many requests. Please wait a moment.', false);
       } else if (!res.ok) {
@@ -210,7 +215,9 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
             {busy
               ? <span className={styles.working}>Writing summary...</span>
               : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
-            <span className={styles.cardNote}>AI-generated from estimated values. Click to open the AI Assistant.</span>
+            <span className={styles.cardNote}>
+              AI-generated from estimated values{result?.tests ? ' (includes your test fires)' : ''}. Click to open the AI Assistant.
+            </span>
           </button>
         </div>
       </div>

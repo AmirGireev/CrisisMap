@@ -114,12 +114,18 @@ class Answer(Strict):
     focus: list[Focus] = Field(default_factory=list, max_length=30)
 
 
+class TestPoint(Strict):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
 class SummaryRequest(Strict):
     model_config = ConfigDict(extra='forbid')
     topic: Literal['overview', 'fires', 'protected', 'villages', 'wind', 'forecast', 'escape', 'quakes',
                    'storms', 'data', 'spot']
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    points: list[TestPoint] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode='after')
     def _spot(self):
@@ -128,11 +134,6 @@ class SummaryRequest(Strict):
         if self.topic == 'spot' and self.lat is None:
             raise ValueError('Thema spot braucht einen Ort')
         return self
-
-
-class TestPoint(Strict):
-    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
-    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
 
 class TestFiresRequest(Strict):

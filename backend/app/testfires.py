@@ -13,7 +13,7 @@ _lock = threading.Lock()
 
 
 def extra_points(points):
-    return [{'lat': round(p.lat, 3), 'lon': round(p.lon, 3), 'severity': 20.0, 'ts': None}
+    return [{'lat': round(p.lat, 3), 'lon': round(p.lon, 3), 'severity': 20.0, 'ts': db.iso(db.now())}
             for p in points if in_land(p.lat, p.lon)]
 
 

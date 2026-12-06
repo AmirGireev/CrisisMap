@@ -1,4 +1,6 @@
 # Tests für den Endpunkt, der eigene Test-Brände in Prognose und Schutzgebiets-Alarm einrechnet (ohne Internet).
+import json
+
 from fastapi.testclient import TestClient
 
 from app import services
@@ -113,3 +115,73 @@ def test_wind_regler_mit_testbrand(natura, tmp_db, monkeypatch):
     full = c.post('/simulate', json={**plain, 'quick': False, 'points': [{'lat': LAT, 'lon': LON}]}).json()
     assert full['state'] == 'ok' and full['before']['warnings']['state'] == 'ok'
     assert c.post('/simulate', json={**plain, 'points': [{'lat': LAT, 'lon': LON}] * 6}).status_code == 422
+
+
+def extra(*pts):
+    from types import SimpleNamespace
+    from app import testfires
+    return testfires.extra_points([SimpleNamespace(lat=a, lon=b) for a, b in pts])
+
+
+def test_assistent_kennt_testbrand_und_sagt_es(natura, tmp_db, monkeypatch):
+    from app.report import summary
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    f = summary.build_facts('fires', extra=extra((LAT, LON)))
+    assert f['test_fires']['count'] == 1
+    w = f['wildfires']
+    assert w['showing'] == 'now' and w['fire_clusters'] == 1
+    fire = w['fires'][0]
+    assert fire['is_test_fire'] is True and fire['first_detected_hours_ago'] is None and fire['still_detected_recently'] is True
+    assert 'is_test_fire' not in json.dumps(summary.build_facts('fires'))
+    assert 'test_fires' not in summary.build_facts('fires')
+
+
+def test_assistent_echter_und_testbrand_getrennt(natura, tmp_db, monkeypatch):
+    from app.report import summary
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    tmp_db.upsert([make_event('f', 'fire', 38.0, -8.5, 5)])
+    fires = summary.build_facts('fires', extra=extra((LAT, LON)))['wildfires']['fires']
+    assert sum(1 for f in fires if f.get('is_test_fire')) == 1 and len(fires) == 2
+
+
+def test_assistent_schutzgebiet_und_dorf_mit_testbrand(natura, tmp_db, monkeypatch):
+    from app import testfires
+    from app.report import summary
+    from app.routing import places
+    testfires._cache.clear()
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    monkeypatch.setattr(places, 'check_places', fake_places([]))
+    ex = extra((LAT, LON))
+    areas = summary.build_facts('protected', extra=ex)['protected_areas']
+    assert areas['may_be_reached_total'] >= 1 and areas['areas'][0]['may_be_reached_by_test_fire'] is True
+    v = summary.build_facts('villages', extra=ex)['villages']
+    assert v['state'] == 'ok' and v['checked_total'] == 1
+
+
+def test_assistent_ort_nahe_testbrand(natura, tmp_db, monkeypatch):
+    from app import testfires
+    from app.report import summary
+    from app.routing import places
+    testfires._cache.clear()
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    monkeypatch.setattr(places, 'check_places', fake_places([]))
+    s = summary.build_facts('spot', (LAT, LON), extra((LAT, LON)))['selected_spot']
+    nf = s['wildfires']['nearest_fire']
+    assert nf['is_test_fire'] is True and nf['km'] < 1 and s['wildfires']['showing'] == 'now'
+
+
+def test_assistent_antwort_enthaelt_testbrand_hinweis(natura, tmp_db, monkeypatch):
+    from app.report import gemini, summary
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    seen = {}
+
+    def gen(system, contents):
+        seen.update(system=system, contents=contents)
+        return 'One simulated test fire is burning.'
+    monkeypatch.setattr(summary, '_generate', gen)
+    summary._cache.clear()
+    r = TestClient(app).post('/summary', json={'topic': 'fires', 'points': [{'lat': LAT, 'lon': LON}]}).json()
+    assert r['source'] == 'ai' and 'test fire' in r['text']
+    assert '"is_test_fire": true' in seen['contents'] and 'simulated test fire' in seen['system']
+    assert r['focus']
+    assert TestClient(app).post('/summary', json={'topic': 'fires', 'points': [{'lat': LAT, 'lon': LON}] * 6}).status_code == 422

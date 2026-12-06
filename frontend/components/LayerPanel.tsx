@@ -111,7 +111,6 @@ function TestList({ tests, onFlyTo, onRemove, onClear }: {
         </div>
       ))}
       <button className={styles.reset} onClick={onClear}>Remove all test fires</button>
-      <div className={styles.note}>Forecast, protected-area alerts, escape routes, village warnings and wind change include them. The AI assistant does not.</div>
     </>
   );
 }

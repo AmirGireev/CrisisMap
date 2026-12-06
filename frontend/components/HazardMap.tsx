@@ -1018,7 +1018,7 @@ export default function HazardMap() {
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards route={route} onClearRoute={clearRoute} placing={placeOn} testCount={testFires.length}
         onDonePlacing={() => setPlacing(false)} />
-      <SummaryPanel spot={summarySpot} picking={summaryPicking} onFocus={setFocusPoints}
+      <SummaryPanel spot={summarySpot} testFires={testFires} picking={summaryPicking} onFocus={setFocusPoints}
         onPick={() => { setPlacing(false); setSummaryPicking(!summaryPicking); }} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
