@@ -1,4 +1,4 @@
-# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (ab Orange) als Überschwemmungs-Warnung.
+# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (ab Orange) als Regen-Warnung.
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo

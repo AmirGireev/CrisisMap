@@ -154,7 +154,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   showPopup(map, lngLat, {
     accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined, tag: endedAt ? 'Ended' : undefined,
     big: storm ? storm.strength : Number(p.severity).toFixed(1), unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
-    rows, note: storm?.kind === 'Heavy rain' ? 'Heavy rain warning, not a confirmed flood.' : undefined });
+    rows });
 }
 
 async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
