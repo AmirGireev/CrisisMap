@@ -1,4 +1,4 @@
-# Startpunkt der API mit /health, /ingest, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
+# Startpunkt der API mit /health, /ingest, /events, /forecast, /forecast/test, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
 import asyncio
 import json
 import os
@@ -18,7 +18,7 @@ from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
 from app.report import summary
-from app.schema import SimulateRequest, SummaryRequest
+from app.schema import SimulateRequest, SummaryRequest, TestFiresRequest
 
 load_dotenv()
 
@@ -123,6 +123,17 @@ def protected():
 def protected_alerts():
     return {'available': natura.has_file(),
             'alerts': natura.alerts(_fire_forecast())}
+
+
+@app.post('/forecast/test')
+def forecast_test(body: TestFiresRequest):
+    # Test-Brände
+    extra = [{'lat': round(p.lat, 3), 'lon': round(p.lon, 3), 'severity': 20.0, 'ts': None}
+             for p in body.points if in_land(p.lat, p.lon)]
+    if not extra:
+        return JSONResponse({'detail': 'Test fires must be on land.'}, status_code=422)
+    forecast = services.build_forecast(db.list_events('fire') + extra)
+    return {'zones': services.to_geojson(forecast), 'alerts': natura.alerts(forecast)}
 
 
 def _zones():

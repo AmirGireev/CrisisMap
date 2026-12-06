@@ -1,4 +1,4 @@
-# Tests für die Live-Quellen (FIRMS, USGS, GDACS), die Haltbarkeit der Ereignisse und /events (ohne Internet).
+# Tests für die Live-Quellen (FIRMS, IPMA-Erdbeben, GDACS), die Haltbarkeit der Ereignisse und /events (ohne Internet).
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import db
-from app.ingest import common, firms, gdacs, run as run_mod, usgs
+from app.ingest import common, firms, gdacs, quakes, run as run_mod
 from app.main import app
 from tests.conftest import Resp, make_event
 
@@ -45,30 +45,6 @@ def test_build_gibt_none_bei_ungueltigen_daten():
     assert common.build(**ok) is not None
     assert common.build(**{**ok, 'lat': 999}) is None
     assert common.build(**{**ok, 'valid_until': NOW - timedelta(hours=1)}) is None
-
-
-def quake(id, lon, lat, mag=3.0, ms=1780000000000):
-    return {'id': id, 'geometry': {'coordinates': [lon, lat, 10]},
-            'properties': {'mag': mag, 'time': ms, 'place': 'Test'}}
-
-
-def test_usgs_parst_und_filtert(monkeypatch):
-    data = {'features': [quake('a', -10.0, 37.0), quake('b', -27.0, 38.0), {'id': 'kaputt'},
-                         quake('c', -9.0, 38.0, mag=None), quake('d', -3.7, 40.4)]}
-    seen = patch_get(monkeypatch, usgs, Resp(data))
-    out = usgs.fetch()
-    assert [e.id for e in out] == ['usgs-a', 'usgs-c']
-    a = out[0]
-    assert a.type == 'earthquake' and a.severity == 3.0 and a.source == 'USGS'
-    assert a.valid_until - a.ts == timedelta(days=7) and a.ts.tzinfo is not None
-    assert out[1].severity == 0
-    assert seen[0][1]['minlongitude'] == -13.0
-
-
-def test_usgs_fehlerstatus(monkeypatch):
-    patch_get(monkeypatch, usgs, Resp(status=500))
-    with pytest.raises(httpx.HTTPStatusError):
-        usgs.fetch()
 
 
 CSV = ('latitude,longitude,acq_date,acq_time,frp,confidence\n'
@@ -270,13 +246,13 @@ def test_sql_text_ist_nur_text(tmp_db):
 
 def test_run_ein_fehler_stoppt_nicht(tmp_db, monkeypatch, capsys):
     ev_q = common.build(id='q1', type='earthquake', lat=37.0, lon=-10.0, severity=3, ts=NOW,
-                        valid_until=NOW + timedelta(days=7), source='USGS')
-    monkeypatch.setattr(usgs, 'fetch', lambda: [ev_q])
+                        valid_until=NOW + timedelta(days=7), source=quakes.SEISMIC)
+    monkeypatch.setattr(quakes, 'fetch', lambda: [ev_q])
     monkeypatch.setattr(firms, 'fetch', lambda: (_ for _ in ()).throw(RuntimeError('kaputt')))
     monkeypatch.setattr(gdacs, 'fetch', lambda: [])
     monkeypatch.setattr(run_mod.ipma, 'fetch', lambda: [])
     counts = run_mod.run()
-    assert counts['usgs'] == 1 and counts['firms'] is None and counts['gdacs'] == 0
+    assert counts['quakes'] == 1 and counts['firms'] is None and counts['gdacs'] == 0
     assert 'Fehler bei firms' in capsys.readouterr().out
     assert [e['id'] for e in tmp_db.list_events()] == ['q1']
 
@@ -285,7 +261,7 @@ def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
     tmp_db.upsert([make_event('alt', ts=NOW - timedelta(days=5), valid_until=NOW - timedelta(days=3)),
                    make_event('weg', 'storm', ts=NOW, valid_until=NOW + timedelta(hours=3),
                               source='GDACS')])
-    monkeypatch.setattr(usgs, 'fetch', lambda: [])
+    monkeypatch.setattr(quakes, 'fetch', lambda: [])
     monkeypatch.setattr(firms, 'fetch', lambda: [])
     monkeypatch.setattr(gdacs, 'fetch', lambda: [])
     monkeypatch.setattr(run_mod.ipma, 'fetch', lambda: [])
@@ -296,7 +272,7 @@ def test_run_raeumt_auf_und_synct_stuerme(tmp_db, uhr, monkeypatch):
 
 def test_events_ended_endpunkt(tmp_db, uhr):
     tmp_db.upsert([make_event('q1', 'earthquake', 37.0, -10.0, 3, ts=NOW, valid_until=NOW + timedelta(hours=1),
-                              source='USGS'),
+                              source=quakes.SEISMIC),
                    make_event('f1', 'fire', 39.8, -8.0, 7, ts=NOW, valid_until=NOW + timedelta(hours=48))])
     c = TestClient(app)
     assert c.get('/events/ended').json()['features'] == []
@@ -312,7 +288,7 @@ def test_events_endpunkt(tmp_db, uhr):
     tmp_db.upsert([make_event('f1', 'fire', 39.8, -8.0, 7, ts=NOW, valid_until=NOW + timedelta(hours=48),
                               source='NASA FIRMS', props={'confidence': 'h'}),
                    make_event('q1', 'earthquake', 37.0, -10.0, 3, ts=NOW,
-                              valid_until=NOW + timedelta(hours=1), source='USGS')])
+                              valid_until=NOW + timedelta(hours=1), source=quakes.SEISMIC)])
     c = TestClient(app)
     alle = c.get('/events').json()
     assert alle['type'] == 'FeatureCollection' and len(alle['features']) == 2

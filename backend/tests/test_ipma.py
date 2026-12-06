@@ -1,10 +1,10 @@
-# Tests für die IPMA-Warnungen als Atlantik-Stürme (ohne Internet).
+# Tests für die IPMA-Warnungen (Atlantik-Stürme, Starkregen) und die IPMA-Erdbeben (ohne Internet).
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app import db
-from app.ingest import ipma, run as run_mod
+from app.ingest import ipma, quakes, run as run_mod
 from tests.conftest import Resp, make_event
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -75,16 +75,62 @@ def test_beendete_warnung_bleibt_als_rueckblick(tmp_db, monkeypatch):
     assert [h['id'] for h in kept] == ['ipma-wind-LSB'] and kept[0]['kind'] == 'Winter storm' and kept[0]['place'] == 'Lisboa'
 
 
-def test_starkregen_nur_bei_rot_als_ueberschwemmung():
+def test_starkregen_ab_orange_als_starkregen_warnung():
     state['warn'] = [warning('Precipitação', 'LSB', 'red'), warning('Precipitação', 'PTO', 'orange'),
                      warning('Precipitação', 'LSB', 'yellow'), warning('Precipitação', 'MCS', 'red')]
-    out = ipma.fetch(NOW)
-    assert [e.id for e in out] == ['ipma-flood-LSB']
-    e = out[0]
-    assert e.type == 'flood' and e.source == 'IPMA' and e.severity == 9.0
-    assert e.props == {'kind': 'Flood', 'place': 'Lisboa', 'alert': 'Red'}
+    out = {e.id: e for e in ipma.fetch(NOW)}
+    assert sorted(out) == ['ipma-flood-LSB', 'ipma-flood-PTO']
+    red, orange = out['ipma-flood-LSB'], out['ipma-flood-PTO']
+    assert red.type == 'flood' and red.source == 'IPMA' and red.severity == 9.0
+    assert red.props == {'kind': 'Heavy rain', 'place': 'Lisboa', 'alert': 'Red'}
+    assert orange.severity == 6.0 and orange.props == {'kind': 'Heavy rain', 'place': 'Porto', 'alert': 'Orange'}
 
 
 def test_wind_und_regen_im_selben_bezirk_sind_zwei_meldungen():
     state['warn'] = [warning(), warning('Precipitação', level='red')]
     assert sorted((e.type, e.id) for e in ipma.fetch(NOW)) == [('flood', 'ipma-flood-LSB'), ('storm', 'ipma-wind-LSB')]
+
+
+QUAKES = {'data': [
+    {'time': '2026-12-01T10:00:00', 'lat': '36.6', 'lon': '-7.7', 'magnitud': '3.2', 'obsRegion': 'Golfo de Cádiz', 'depth': 10},
+    {'time': '2026-12-01T09:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '2.0', 'obsRegion': 'E Mafra', 'depth': None},
+    {'time': '2026-12-01T08:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '1.9', 'obsRegion': 'zu schwach'},
+    {'time': '2026-12-01T07:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '-99.0', 'obsRegion': 'ohne Stärke'},
+    {'time': '2026-12-01T06:00:00', 'lat': '38.4', 'lon': '-29.7', 'magnitud': '3.0', 'obsRegion': 'Azoren'},
+    {'time': '2026-11-20T06:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '3.0', 'obsRegion': 'zu alt'},
+    {'time': '2026-12-02T20:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '3.0', 'obsRegion': 'Zukunft'},
+    {'time': 'kaputt', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '3.0'}, {'kaputt': 1}]}
+
+
+def test_erdbeben_ab_staerke_2_im_gebiet(monkeypatch):
+    monkeypatch.setattr(quakes.httpx, 'get', lambda url, params=None, timeout=None: Resp(QUAKES))
+    out = quakes.fetch(NOW)
+    assert sorted(e.severity for e in out) == [2.0, 3.2]
+    q = next(e for e in out if e.severity == 3.2)
+    assert q.type == 'earthquake' and q.source == quakes.SEISMIC and q.id.startswith('ipma-quake-2026-12-01T10:00:00')
+    assert q.props == {'place': 'Golfo de Cádiz', 'depth_km': 10.0}
+    assert q.valid_until - q.ts == timedelta(days=7)
+    mafra = next(e for e in out if e.severity == 2.0)
+    assert mafra.props == {'place': 'E Mafra'}
+
+
+def test_erdbeben_zeit_ist_portugiesische_ortszeit(monkeypatch):
+    sommer = {'data': [{'time': '2026-07-01T12:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '2.5'}]}
+    monkeypatch.setattr(quakes.httpx, 'get', lambda *a, **k: Resp(sommer))
+    out = quakes.fetch(datetime(2026, 7, 2, tzinfo=timezone.utc))
+    assert out[0].ts == datetime(2026, 7, 1, 11, 0, tzinfo=timezone.utc)
+
+
+def test_erdbeben_fehler_und_leere_liste(monkeypatch):
+    monkeypatch.setattr(quakes.httpx, 'get', lambda *a, **k: Resp({'data': []}))
+    assert quakes.fetch(NOW) == []
+    monkeypatch.setattr(quakes.httpx, 'get', lambda *a, **k: Resp(status=503))
+    with pytest.raises(Exception):
+        quakes.fetch(NOW)
+
+
+def test_warnungs_abgleich_beendet_keine_erdbeben(tmp_db):
+    tmp_db.upsert([make_event('ipma-quake-x', 'earthquake', 36.6, -7.7, 3.2, source=quakes.SEISMIC),
+                   make_event('ipma-wind-LSB', 'storm', 38.7, -9.1, 6.0, source='IPMA')])
+    tmp_db.sync_source('IPMA', [])
+    assert [e['id'] for e in tmp_db.list_events()] == ['ipma-quake-x']

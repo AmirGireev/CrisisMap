@@ -23,5 +23,6 @@ Claude.md
 graphs/
 *.graphml
 
-# Die großen Rohdaten bleiben lokal (die fertigen Dateien in backend/data/roads und places.json gehören ins Repository, der Server braucht sie)
 backend/data/raw/
+
+docs/

@@ -106,6 +106,9 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
   return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));
 }
 
+export const MAX_TEST_FIRES = 5;
+export type TestFire = { id: string; lon: number; lat: number; at: string };
+
 export type RouteInfo = { state: string; minutes?: number; slack_min?: number | null; fire_km?: number | null };
 
 export type ProtectedInfo = { available: boolean; alerts: ProtectedAlert[] };

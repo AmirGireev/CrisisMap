@@ -123,10 +123,10 @@ ABOUT = {
                        'that grows with time (3, 6 and 12 hours). It was not yet checked against real fires.',
     'escape': 'Safe places are the nearest places outside the estimated fire zones (next 12 hours) and at least 5 km '
               'away from any fire. Distances are straight lines, not drive times. Estimates only.',
-    'earthquakes': 'USGS earthquakes of magnitude 2.5 and up, kept for 7 days.',
+    'earthquakes': 'IPMA earthquakes of magnitude 2.0 and up, kept for 7 days.',
     'storms': 'Storms are GDACS tropical storms and IPMA orange or red wind or high-wave warnings (Atlantic '
               'winter storms) that are currently active. IPMA warnings are called winter storms and name the region, storms have no names here.',
-    'sources': 'NASA FIRMS, USGS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
+    'sources': 'NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
     'emergency_number': 112}
 TOPIC_ABOUT = {
     'overview': ('coverage',), 'fires': ('fires',), 'protected': ('protected_areas',),

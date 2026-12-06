@@ -47,7 +47,7 @@ def test_mitte_im_gebiet():
 
 
 def _event(**kw):
-    e = make_event('usgs-1', 'earthquake', 37.0, -10.0, 3.1, props={'place': 'Atlantik'})
+    e = make_event('ipma-quake-1', 'earthquake', 37.0, -10.0, 3.1, props={'place': 'Atlantik'})
     e.update(kw)
     return e
 

@@ -121,7 +121,7 @@ def test_start_ingest_when_db_empty(tmp_db, monkeypatch):
 
 def test_no_start_ingest_when_data_fresh(tmp_db, monkeypatch):
     monkeypatch.setenv('AUTO_INGEST_ON_START', '1')
-    db.save_result('ingest', {'usgs': 1})
+    db.save_result('ingest', {'quakes': 1})
     seen = []
     monkeypatch.setattr(trigger, 'start', lambda: seen.append(1) or True)
     with TestClient(app):
@@ -132,7 +132,7 @@ def test_no_start_ingest_when_data_fresh(tmp_db, monkeypatch):
 def test_start_ingest_when_data_old(tmp_db, monkeypatch):
     from datetime import datetime, timedelta, timezone
     monkeypatch.setenv('AUTO_INGEST_ON_START', '1')
-    db.save_result('ingest', {'usgs': 1})
+    db.save_result('ingest', {'quakes': 1})
     later = datetime.now(timezone.utc) + timedelta(minutes=30)
     monkeypatch.setattr(db, 'now', lambda: later)
     seen = []

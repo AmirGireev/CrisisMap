@@ -1,4 +1,4 @@
-# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (nur Rot) als Überschwemmung.
+# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind und Wellen (ab Orange) als Atlantik-Stürme, Starkregen (ab Orange) als Überschwemmungs-Warnung.
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -15,7 +15,7 @@ VALID = timedelta(hours=3)
 TZ = ZoneInfo('Europe/Lisbon')
 KINDS = {'Vento': ('wind', 'storm', 'Winter storm', ('orange', 'red')),
          'Agitação Marítima': ('sea', 'storm', 'Winter storm', ('orange', 'red')),
-         'Precipitação': ('flood', 'flood', 'Flood', ('red',))}
+         'Precipitação': ('flood', 'flood', 'Heavy rain', ('orange', 'red'))}
 LEVELS = {'orange': 6.0, 'red': 9.0}
 AREAS_TTL = 86400
 _areas = None
@@ -40,7 +40,7 @@ def areas():
     return out
 
 
-def _local(text):
+def local_time(text):
     return datetime.fromisoformat(text).replace(tzinfo=TZ).astimezone(timezone.utc)
 
 
@@ -57,7 +57,7 @@ def fetch(now=None):
             area = where.get(str(w['idAreaAviso']))
             if not kind or level not in kind[3] or not area:
                 continue
-            start, end = _local(w['startTime']), _local(w['endTime'])
+            start, end = local_time(w['startTime']), local_time(w['endTime'])
             if not start <= now < end:
                 continue
             lat, lon, local = area

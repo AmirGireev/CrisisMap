@@ -85,3 +85,7 @@
     bottom: 72px;
   }
 }
+
+.placing {
+  border-color: rgba(232, 89, 12, 0.6);
+}

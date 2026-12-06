@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 
 from app import db
-from app.ingest import firms, gdacs, ipma, usgs
+from app.ingest import firms, gdacs, ipma, quakes
 from app.routing import precompute
 
 load_dotenv()
@@ -32,7 +32,7 @@ def remember_ended_storms(active_ids, source=None):
 def run():
     db.init()
     counts = {}
-    for src in (usgs, firms, gdacs, ipma):
+    for src in (quakes, firms, gdacs, ipma):
         name = src.__name__.rsplit('.', 1)[-1]
         try:
             events = src.fetch()

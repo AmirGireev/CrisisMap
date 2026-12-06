@@ -49,14 +49,14 @@ def test_status_ohne_abruf(tmp_db):
 
 
 def test_status_nach_abruf(tmp_db):
-    tmp_db.save_result('ingest', {'usgs': 0})
+    tmp_db.save_result('ingest', {'quakes': 0})
     zeit = TestClient(app).get('/status').json()['last_ingest']
     assert zeit.endswith('Z') and zeit.startswith('20')
 
 
 def test_abruf_merkt_sich_die_zeit(tmp_db, monkeypatch):
     from app.ingest import run as run_mod
-    for quelle in (run_mod.usgs, run_mod.firms, run_mod.gdacs, run_mod.ipma):
+    for quelle in (run_mod.quakes, run_mod.firms, run_mod.gdacs, run_mod.ipma):
         monkeypatch.setattr(quelle, 'fetch', lambda: [])
     monkeypatch.setattr(run_mod.precompute, 'run', lambda: {'state': 'no_fire'})
     run_mod.run()

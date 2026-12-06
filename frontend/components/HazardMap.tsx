@@ -14,10 +14,10 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, leaveText, placeName,
+  MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, leaveText, placeName,
   replayLabel, stormInfo, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
-  type Toggles, type WarningsResult, type WindSource,
+  type TestFire, type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
 import type { Focus, ProtectedAlert } from '../lib/hazardModel';
 
@@ -120,6 +120,12 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
 
   const box = document.createElement('div');
   box.className = 'cm-pop';
+  if (extra.test === true) {
+    box.append(textEl('strong', 'Test fire', 'cm-pop-title'), textEl('div', 'Only visible to you, gone on reload', 'cm-pop-type'),
+      textEl('div', 'Not a real fire', 'cm-pop-small'));
+    new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+    return;
+  }
   const endedAt = typeof p.ended_ts === 'string' ? p.ended_ts : null;
   const sub = [where, endedAt ? 'ended' : ''].filter(Boolean).join(' · ');
   box.append(textEl('strong', storm ? storm.kind : (t?.short ?? p.type), 'cm-pop-title'));
@@ -133,6 +139,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
     box.append(big, textEl('div', `Detected ${timeAgo(p.ts)}`, 'cm-pop-small'),
       textEl('div', `Time: ${fullTime(p.ts)}`));
   }
+  if (p.type === 'flood') box.append(textEl('div', 'Heavy rain warning, not a confirmed flood.', 'cm-pop-small'));
   if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
   box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
   new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
@@ -427,6 +434,13 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
+function testFeature(t: TestFire): FireFeature {
+  const start = Date.parse(t.at);
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
+    properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, valid_until: new Date(start + 48 * 3_600_000).toISOString(),
+      source: 'Test fire, only visible to you', props: { test: true }, near: null, life: 0, ageH: 0 } } as FireFeature;
+}
+
 function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
   const t = EVENT_TYPES[0];
   const shown = hoursAgo > 0 ? feats.filter((f) => f.properties.ageH >= hoursAgo) : feats;
@@ -445,7 +459,7 @@ function toItem(f: RawEvent, ended: boolean): EventItem {
     ended: ended ? String(p.ended_ts) : undefined };
 }
 
-async function loadEvents(map: MapLibreMap, replayAgo: number):
+async function loadEvents(map: MapLibreMap):
   Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
   const res = await fetch(`${API}/events`);
   if (!res.ok) throw new Error(String(res.status));
@@ -466,7 +480,6 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
     }
     if (t === EVENT_TYPES[0]) {
       fires = feats;
-      showFires(map, feats, replayAgo);
       continue;
     }
     setSourceData(map, evId(t, 'grp'), fc(feats));
@@ -524,6 +537,11 @@ export default function HazardMap() {
   const [summarySpot, setSummarySpot] = useState<LngLat | null>(null);
   const [summaryPicking, setSummaryPicking] = useState(false);
   const [focusPoints, setFocusPoints] = useState<Focus[]>([]);
+  const [testFires, setTestFires] = useState<TestFire[]>([]);
+  const [placing, setPlacing] = useState(false);
+  const testRef = useRef<TestFire[]>([]);
+  const placeOn = placing && !summaryPicking && testFires.length < MAX_TEST_FIRES;
+  const placingRef = useRef(false);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const simActive = on.sim && simResult?.state === 'ok';
   const set = (key: keyof Toggles, value: boolean) => {
@@ -610,12 +628,13 @@ export default function HazardMap() {
         const load = async () => {
           try {
             const [loaded, status] = await Promise.all([
-              loadEvents(map, replayRef.current), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
+              loadEvents(map), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
             if (!alive) return;
             setCounts(loaded.counts);
             setEvents(loaded.items);
             setEndedEvents(loaded.ended);
             fireFeats.current = loaded.fires;
+            showFires(map, [...loaded.fires, ...testRef.current.map(testFeature)], replayRef.current);
             setLastCheck(status?.last_ingest ?? null);
             setNow(Date.now());
             setReachable(true);
@@ -650,6 +669,11 @@ export default function HazardMap() {
       const clusterLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'cluster'), endedId(t, 'cluster')]);
       const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw'), endedId(t, 'point'), endedId(t, 'raw')]);
       map.on('click', async (e) => {
+        if (placingRef.current) {
+          const fire = { id: `test-${Date.now()}`, lon: e.lngLat.lng, lat: e.lngLat.lat, at: new Date().toISOString() };
+          setTestFires((list) => (list.length >= MAX_TEST_FIRES ? list : [...list, fire]));
+          return;
+        }
         if (summaryPickRef.current) {
           const spot = { lng: e.lngLat.lng, lat: e.lngLat.lat };
           const done = () => { setSummarySpot(spot); setSummaryPicking(false); };
@@ -737,10 +761,25 @@ export default function HazardMap() {
     let alive = true;
     const load = async () => {
       try {
-        const [zonesRes, alertsRes] = await Promise.all([
-          fetch(`${API}/forecast`), fetch(`${API}/protected-alerts`)]);
-        if (!zonesRes.ok) throw new Error(String(zonesRes.status));
-        const zones = await zonesRes.json();
+        let zones;
+        let alerts: { available: boolean; alerts: ProtectedAlert[] } | null = null;
+        if (testFires.length) {
+          const res = await fetch(`${API}/forecast/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ points: testFires.map((t) => ({ lat: t.lat, lon: t.lon })) }) });
+          if (res.status === 422) {
+            if (alive) setForecastNote('Test fires must be on land');
+            return;
+          }
+          if (!res.ok) throw new Error(String(res.status));
+          const j = await res.json();
+          zones = j.zones;
+          alerts = { available: true, alerts: j.alerts };
+        } else {
+          const [zonesRes, alertsRes] = await Promise.all([fetch(`${API}/forecast`), fetch(`${API}/protected-alerts`)]);
+          if (!zonesRes.ok) throw new Error(String(zonesRes.status));
+          zones = await zonesRes.json();
+          if (alertsRes.ok) alerts = await alertsRes.json();
+        }
         const shaped = withExtras(zones);
         setSourceData(map, 'zones', fc(shaped.zones.features));
         setSourceData(map, 'zone-outlines', fc(shaped.outlines.features));
@@ -758,11 +797,8 @@ export default function HazardMap() {
             hours: f.properties.hours, kmh: f.properties.wind_kmh, from: f.properties.wind_from })));
         const n = new Set(zones.features.map((f: { properties: { cluster: string } }) => f.properties.cluster)).size;
         if (!alive) return;
-        if (alertsRes.ok) {
-          const a = await alertsRes.json();
-          if (alive) setProtectedInfo({ available: a.available, alerts: a.alerts });
-        }
-        setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}`);
+        if (alerts) setProtectedInfo({ available: alerts.available, alerts: alerts.alerts });
+        setForecastNote(n === 0 ? 'No active fires to forecast' : `${n} fire cluster${n > 1 ? 's' : ''}${testFires.length ? ' (with test fires)' : ''}`);
       } catch {
         if (alive) setForecastNote('Forecast not available');
       }
@@ -770,7 +806,7 @@ export default function HazardMap() {
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
-  }, [ready]);
+  }, [ready, testFires]);
 
   // Wind-Raster laden
   useEffect(() => {
@@ -785,9 +821,17 @@ export default function HazardMap() {
   }, [on.wind]);
 
   useEffect(() => {
+    testRef.current = testFires;
     const map = mapRef.current;
-    if (map && ready) showFires(map, fireFeats.current, replayAgo);
-  }, [ready, replayAgo]);
+    if (map && ready) showFires(map, [...fireFeats.current, ...testFires.map(testFeature)], replayAgo);
+  }, [ready, replayAgo, testFires]);
+
+  // Test-Brände setzen
+  useEffect(() => {
+    placingRef.current = placeOn;
+    const map = mapRef.current;
+    if (map && ready && !summaryPicking) map.getCanvas().style.cursor = placeOn ? 'crosshair' : '';
+  }, [ready, placeOn, summaryPicking]);
 
   useEffect(() => {
     if (!replayPlaying) return;
@@ -942,6 +986,7 @@ export default function HazardMap() {
   const windNow = zoneWind.find((z) => z.hours === HOURS[hourIdx]) ?? null;
 
   const flyToEvent = (g: EventGroup) => mapRef.current?.flyTo({ center: [g.lon, g.lat], zoom: 10.5 });
+  const flyToPoint = (lon: number, lat: number) => mapRef.current?.flyTo({ center: [lon, lat], zoom: 10.5 });
   const clearRoute = () => {
     escapeToken.current += 1;
     setRoute(null);
@@ -955,15 +1000,19 @@ export default function HazardMap() {
       <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
         alert={alertSummary(alerts)} />
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
-      <MapCards route={route} onClearRoute={clearRoute} />
+      <MapCards route={route} onClearRoute={clearRoute} placing={placeOn} testCount={testFires.length}
+        onDonePlacing={() => setPlacing(false)} />
       <SummaryPanel spot={summarySpot} picking={summaryPicking} onFocus={setFocusPoints}
-        onPick={() => setSummaryPicking(!summaryPicking)} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
+        onPick={() => { setPlacing(false); setSummaryPicking(!summaryPicking); }} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
         playing={playing} setPlaying={setPlaying}
         replayStep={replayStep} setReplayStep={setReplayStep} replayPlaying={replayPlaying}
         setReplayPlaying={setReplayPlaying} replayText={replayLabel(replayAgo, now)} groups={groupEvents(events)} endedGroups={groupEvents(endedEvents)} onPickEvent={flyToEvent}
+        testFires={testFires} placing={placeOn} setPlacing={(p) => { setPlacing(p); if (p) setSummaryPicking(false); }}
+        onFlyTo={flyToPoint} onRemoveTest={(id) => setTestFires((l) => l.filter((x) => x.id !== id))}
+        onClearTests={() => setTestFires([])}
         protectedInfo={protectedInfo} warnNote={warnNote} lastCheck={lastCheck} now={now}
         open={open} setOpen={setOpen} />
     </div>

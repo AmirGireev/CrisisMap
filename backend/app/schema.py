@@ -136,6 +136,15 @@ class SimulateRequest(Strict):
     quick: bool = False
 
 
+class TestPoint(Strict):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
+class TestFiresRequest(Strict):
+    points: list[TestPoint] = Field(min_length=1, max_length=5)
+
+
 class HazardModel(Strict):
     events: list[Event] = Field(default_factory=list)
     zones: list[Zone] = Field(default_factory=list)

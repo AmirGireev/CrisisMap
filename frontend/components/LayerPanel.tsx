@@ -5,8 +5,8 @@ import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
-  clockTime, speedText, timeAgo, turnText, uniqueAlerts, windText,
-  type EventGroup, type EventLayerType, type ProtectedInfo, type Toggles, type WindInfo,
+  MAX_TEST_FIRES, clockTime, speedText, timeAgo, turnText, uniqueAlerts, windText,
+  type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
 
 const MAX_LISTED = 6;
@@ -33,6 +33,12 @@ type Props = {
   groups: EventGroup[];
   endedGroups: EventGroup[];
   onPickEvent: (g: EventGroup) => void;
+  testFires: TestFire[];
+  placing: boolean;
+  setPlacing: (p: boolean) => void;
+  onFlyTo: (lon: number, lat: number) => void;
+  onRemoveTest: (id: string) => void;
+  onClearTests: () => void;
   protectedInfo: ProtectedInfo | null;
   warnNote: string;
   lastCheck: string | null;
@@ -56,9 +62,9 @@ function Row({ label, checked, onChange, icon, color, badge, alert }: {
   );
 }
 
-function EventRow({ type, checked, onChange, badge, open, onToggle }: {
+function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onPlace }: {
   type: EventLayerType; checked: boolean; onChange: (v: boolean) => void; badge: number; open: boolean;
-  onToggle: () => void;
+  onToggle: () => void; placing?: boolean; onPlace?: () => void;
 }) {
   return (
     <div className={styles.row}>
@@ -69,14 +75,48 @@ function EventRow({ type, checked, onChange, badge, open, onToggle }: {
         <span className={styles.badge}>{badge}</span>
         <span className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}><Icon name="chevron" size={14} /></span>
       </button>
+      {onPlace && (
+        <button className={`${styles.plus} ${placing ? styles.plusOn : ''}`} onClick={onPlace} aria-pressed={placing}
+          aria-label="Place test fires on the map" title="Place test fires (only visible to you)">
+          {placing ? '✓' : '+'}
+        </button>
+      )}
       <input className={styles.switch} type="checkbox" checked={checked} aria-label={`Show ${type.label} on the map`}
         onChange={(e) => onChange(e.target.checked)} />
     </div>
   );
 }
 
-function EventList({ groups, ended, type, now, onPick }: {
+function TestList({ tests, onFlyTo, onRemove, onClear }: {
+  tests: TestFire[]; onFlyTo: (lon: number, lat: number) => void; onRemove: (id: string) => void; onClear: () => void;
+}) {
+  if (tests.length === 0) return null;
+  return (
+    <>
+      <div className={styles.endedTitle}>
+        Test fires {tests.length}/{MAX_TEST_FIRES} (only you see them, gone on reload)
+      </div>
+      {tests.map((t, i) => (
+        <div key={t.id} className={styles.testItem}>
+          <button className={styles.event} onClick={() => onFlyTo(t.lon, t.lat)}>
+            <span className={styles.eventDot} style={{ background: '#e8590c' }} />
+            <span className={styles.eventText}>
+              <span className={styles.eventTitle}>Test fire {i + 1}</span>
+              <span className={styles.eventMeta}>{t.lat.toFixed(2)}, {t.lon.toFixed(2)}</span>
+            </span>
+          </button>
+          <button className={styles.eventRemove} onClick={() => onRemove(t.id)} aria-label={`Remove test fire ${i + 1}`}>×</button>
+        </div>
+      ))}
+      <button className={styles.reset} onClick={onClear}>Remove all test fires</button>
+      <div className={styles.note}>Forecast and protected-area alerts include them. Villages, routes and the AI assistant do not.</div>
+    </>
+  );
+}
+
+function EventList({ groups, ended, type, now, onPick, tests }: {
   groups: EventGroup[]; ended: EventGroup[]; type: EventLayerType; now: number; onPick: (g: EventGroup) => void;
+  tests?: ReactNode;
 }) {
   const shown = groups.filter((g) => g.type === type.id);
   const past = ended.filter((g) => g.type === type.id);
@@ -95,9 +135,11 @@ function EventList({ groups, ended, type, now, onPick }: {
   );
   return (
     <div className={styles.events}>
+      {type.id === 'flood' && <div className={styles.note}>Heavy rain warnings (orange or red), not confirmed floods.</div>}
       {shown.length === 0 && <div className={styles.note}>Nothing active right now.</div>}
       {shown.slice(0, MAX_LISTED).map((g) => row(g, false))}
       {shown.length > MAX_LISTED && <div className={styles.note}>and {shown.length - MAX_LISTED} more</div>}
+      {tests}
       {past.length > 0 && <div className={styles.endedTitle}>Ended in the last 48 h (hollow rings on the map)</div>}
       {past.slice(0, MAX_LISTED).map((g) => row(g, true))}
       {past.length > MAX_LISTED && <div className={styles.note}>and {past.length - MAX_LISTED} more</div>}
@@ -171,8 +213,14 @@ export default function LayerPanel(p: Props) {
           {EVENT_TYPES.map((t) => (
             <div key={t.id}>
               <EventRow type={t} checked={on[t.key]} onChange={(v) => set(t.key, v)} badge={p.counts[t.id] ?? 0}
-                open={listed === t.id} onToggle={() => setListed(listed === t.id ? null : t.id)} />
-              {listed === t.id && <EventList groups={p.groups} ended={p.endedGroups} type={t} now={p.now} onPick={p.onPickEvent} />}
+                open={listed === t.id} onToggle={() => setListed(listed === t.id ? null : t.id)}
+                placing={p.placing} onPlace={t.id === 'fire' ? () => p.setPlacing(!p.placing) : undefined} />
+              {listed === t.id && (
+                <EventList groups={p.groups} ended={p.endedGroups} type={t} now={p.now} onPick={p.onPickEvent}
+                  tests={t.id === 'fire' ? (
+                    <TestList tests={p.testFires} onFlyTo={p.onFlyTo} onRemove={p.onRemoveTest} onClear={p.onClearTests} />
+                  ) : undefined} />
+              )}
             </div>
           ))}
         </div>

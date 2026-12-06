@@ -1,10 +1,13 @@
-// Kleine Karte unten links mit der Zusammenfassung der Fluchtroute.
+// Kleine Karten unten links mit der Fluchtroute und dem Hinweis zum Setzen von Test-Bränden.
 import styles from './MapCards.module.css';
-import { describeEscape, minutesText, type RouteInfo } from './mapConfig';
+import { MAX_TEST_FIRES, describeEscape, minutesText, type RouteInfo } from './mapConfig';
 
 type Props = {
   route: RouteInfo | null;
   onClearRoute: () => void;
+  placing: boolean;
+  testCount: number;
+  onDonePlacing: () => void;
 };
 
 function RouteCard({ route, onClear }: { route: RouteInfo; onClear: () => void }) {
@@ -38,9 +41,23 @@ function RouteCard({ route, onClear }: { route: RouteInfo; onClear: () => void }
   );
 }
 
+function PlacingCard({ count, onDone }: { count: number; onDone: () => void }) {
+  return (
+    <div className={`${styles.card} ${styles.placing}`} role="status">
+      <div className={styles.head}>
+        <strong>Place test fires ({count}/{MAX_TEST_FIRES})</strong>
+        <button className={styles.link} onClick={onDone}>Done</button>
+      </div>
+      <div>Click on the map. Only you see them, they vanish on reload.</div>
+      <div className={styles.note}>Turn on Forecast to see how they spread (estimate).</div>
+    </div>
+  );
+}
+
 export default function MapCards(p: Props) {
   return (
     <div className={styles.stack}>
+      {p.placing && <PlacingCard count={p.testCount} onDone={p.onDonePlacing} />}
       {p.route && <RouteCard route={p.route} onClear={p.onClearRoute} />}
     </div>
   );
