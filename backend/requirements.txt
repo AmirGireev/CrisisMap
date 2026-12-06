@@ -1,12 +1,9 @@
-# Direkte Abhängigkeiten des Backends.
+# Pakete, die der Server wirklich braucht (klein gehalten wegen 512 MB Arbeitsspeicher).
 fastapi==0.165.0
-uvicorn[standard]==0.55.0
+uvicorn==0.55.0
 httpx==0.29.0
 shapely==2.2.0
-scikit-learn==1.9.1
-pytest==9.2.0
+numpy==2.5.5
+scipy==1.18.1
 python-dotenv==1.2.4
 google-genai==3.6.1
-geopandas==1.2.0
-scipy==1.18.1
-osmium==4.3.2

@@ -1,6 +1,9 @@
-# Startpunkt der API mit /health, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
+# Startpunkt der API mit /health, /ingest, /events, /forecast, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
 import asyncio
 import json
+import os
+import secrets
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -10,6 +13,7 @@ from dotenv import load_dotenv
 
 from app import db, services, simulation
 from app.region import in_land
+from app.ingest import trigger
 from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
@@ -18,12 +22,31 @@ from app.schema import SimulateRequest, SummaryRequest
 
 load_dotenv()
 
+STALE_INGEST_MIN = 15
 
-app = FastAPI(title='CrisisMap API')
+
+def allowed_origins():
+    # Erlaubte Webseiten, kommagetrennt in ALLOWED_ORIGINS; ohne Angabe nur der lokale Test
+    raw = os.environ.get('ALLOWED_ORIGINS') or 'http://localhost:3000'
+    return [o.strip().rstrip('/') for o in raw.split(',') if o.strip()]
+
+
+@asynccontextmanager
+async def lifespan(app):
+    # Auf dem Server ist die Datenbank nach einem Neustart leer: dann gleich einmal abrufen
+    if os.environ.get('AUTO_INGEST_ON_START') == '1':
+        db.init()
+        last = db.load_result('ingest')
+        if not last or (db.now() - last[0]).total_seconds() > STALE_INGEST_MIN * 60:
+            trigger.start()
+    yield
+
+
+app = FastAPI(title='CrisisMap API', lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['http://localhost:3000'],
+    allow_origins=allowed_origins(),
     allow_methods=['*'],
     allow_headers=['*'],
 )
@@ -32,6 +55,18 @@ app.add_middleware(
 @app.get('/health')
 def health():
     return {'ok': True}
+
+
+@app.post('/ingest', status_code=202)
+def ingest(request: Request):
+    # Wird von außen alle 15 Minuten aufgerufen (geschützt mit Geheimwort), der Abruf läuft im Hintergrund
+    token = os.environ.get('INGEST_TOKEN') or ''
+    if not token:
+        return JSONResponse({'detail': 'Ingest is not enabled.'}, status_code=503)
+    given = request.headers.get('x-ingest-token', '')
+    if not secrets.compare_digest(given.encode(), token.encode()):
+        return JSONResponse({'detail': 'Not allowed.'}, status_code=401)
+    return {'started': trigger.start()}
 
 
 def _event_feature(r, ended=False):

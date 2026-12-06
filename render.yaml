@@ -1,0 +1,29 @@
+# Render-Einstellungen für das Backend im kostenlosen Tarif; die Geheimnisse trägt Amir selbst im Render-Konto ein.
+services:
+  - type: web
+    name: crismap-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: AUTO_INGEST_ON_START
+        value: "1"
+      - key: WILDGUARD_DB
+        value: /tmp/wildguard.db
+      - key: FIRMS_MAP_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: INGEST_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

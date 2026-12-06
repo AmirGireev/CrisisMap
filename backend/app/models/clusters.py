@@ -1,16 +1,26 @@
-# Bündelt nahe Brand-Hotspots zu einzelnen Brandherden.
+# Bündelt nahe Brand-Hotspots zu einzelnen Brandherden (ohne sklearn, das spart ca. 90 MB Arbeitsspeicher).
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 from shapely.geometry import MultiPoint
-from sklearn.cluster import DBSCAN
+
+
+def _labels(points, eps_km):
+    lat, lon = np.radians([p['lat'] for p in points]), np.radians([p['lon'] for p in points])
+    xyz = np.column_stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+    chord = 2 * np.sin(eps_km / 6371.0 / 2)
+    pairs = cKDTree(xyz).query_pairs(chord, output_type='ndarray')
+    n = len(points)
+    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+    return connected_components(graph, directed=False)[1]
 
 
 def fire_clusters(points, eps_km=2.0):
     if not points:
         return []
-    X = np.radians([[p['lat'], p['lon']] for p in points])
-    labels = DBSCAN(eps=eps_km / 6371.0, min_samples=1, metric='haversine').fit_predict(X)
     groups = {}
-    for p, label in zip(points, labels):
+    for p, label in zip(points, _labels(points, eps_km)):
         groups.setdefault(int(label), []).append(p)
     out = []
     for pts in groups.values():

@@ -22,8 +22,6 @@ Claude.md
 # Straßen-Kacheln und abgeleitete Daten
 graphs/
 *.graphml
-backend/data/places.json
 
-# Vorbereitete Straßendateien (einmal mit prepare_roads erzeugt)
-backend/data/roads/
+# Die großen Rohdaten bleiben lokal (die fertigen Dateien in backend/data/roads und places.json gehören ins Repository, der Server braucht sie)
 backend/data/raw/

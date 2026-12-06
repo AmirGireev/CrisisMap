@@ -1,0 +1,5 @@
+# Zusätzliche Pakete für Tests und die einmaligen Vorbereitungs-Skripte (nicht auf dem Server).
+-r requirements.txt
+pytest==9.2.0
+geopandas==1.2.0
+osmium==4.3.2

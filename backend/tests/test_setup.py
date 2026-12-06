@@ -10,7 +10,7 @@ ROOT = BACKEND.parent
 PACKAGES = ["app", "app.ingest", "app.models", "app.protected",
             "app.routing", "app.report", "app.validation"]
 
-LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "sklearn",
+LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "numpy", "scipy",
         "pytest", "dotenv", "google.genai"]
 
 ENV_KEYS = ["FIRMS_MAP_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"]
@@ -35,9 +35,13 @@ def test_data_folders():
 
 def test_requirements_complete():
     text = (BACKEND / "requirements.txt").read_text(encoding="utf-8").lower()
-    for name in ["fastapi", "uvicorn[standard]", "httpx", "shapely", "scikit-learn",
-                 "pytest", "python-dotenv", "google-genai"]:
+    for name in ["fastapi", "uvicorn", "httpx", "shapely", "numpy", "scipy", "python-dotenv", "google-genai"]:
         assert name in text, f"{name} fehlt in requirements.txt"
+    for heavy in ["scikit-learn", "geopandas", "osmium", "pytest"]:
+        assert heavy not in text, f"{heavy} gehört nicht auf den Server (requirements-dev.txt)"
+    dev = (BACKEND / "requirements-dev.txt").read_text(encoding="utf-8").lower()
+    for name in ["-r requirements.txt", "pytest", "geopandas", "osmium"]:
+        assert name in dev, f"{name} fehlt in requirements-dev.txt"
 
 
 def test_env_example_has_only_placeholders():
