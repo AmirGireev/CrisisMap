@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import Icon from './Icons';
 import styles from './SummaryPanel.module.css';
-import { AI_STORAGE_KEY, API, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
+import { AI_STORAGE_KEY, API, EVENT_TOPIC, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
 type Topic = { id: string; label: string; desc: string; icon: string; tint?: [string, string] };
@@ -27,17 +27,17 @@ const MIN_W = 340;
 const MIN_H = 180;
 const EDGES: Edge[] = ['n', 'w', 'e', 'nw', 'ne'];
 const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] = [
-  { title: 'Hazards', color: '#ff6b6b', rgb: '255, 107, 107', topics: [
+  { title: 'Hazards', color: '#e64980', rgb: '230, 73, 128', topics: [
     { id: 'fires', label: 'Wildfires', desc: 'Fires, villages, protected areas', icon: 'fire', tint: ['#e8590c', '232, 89, 12'] },
     { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm', tint: ['#9775fa', '151, 117, 250'] },
     { id: 'floods', label: 'Floods', desc: 'Heavy rain and flood alerts', icon: 'flood', tint: ['#0ca5b0', '12, 165, 176'] },
     { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature', tint: ['#f59f00', '245, 159, 0'] },
-    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#339af0', '51, 154, 240'] },
+    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#b07a45', '176, 122, 69'] },
   ] },
-  { title: 'General', color: '#ffd43b', rgb: '255, 212, 59', topics: [
-    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group' },
-    { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind' },
-    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
+  { title: 'General', color: '#748ffc', rgb: '116, 143, 252', topics: [
+    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group', tint: ['#339af0', '173, 181, 189'] },
+    { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind', tint: ['#8ce99a', '173, 181, 189'] },
+    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc', tint: ['#f8f9fa', '173, 181, 189'] },
   ] },
 ];
 
@@ -86,6 +86,15 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
       if (pending.current === ctrl) setBusy(null);
     }
   }, [onFocus]);
+
+  // Direkt antworten
+  useEffect(() => {
+    if (!event || !aiOn) return;
+    const topic = GROUPS.flatMap((g) => g.topics).find((t) => t.id === EVENT_TOPIC[event.type]);
+    if (!topic) return;
+    const timer = setTimeout(() => load(topic, null, event), 0);
+    return () => clearTimeout(timer);
+  }, [event, aiOn, load]);
 
   // Von außen öffnen
   const [seenToken, setSeenToken] = useState(openToken);
@@ -284,11 +293,10 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
                 <h3 className={styles.groupTitle}>{g.title}</h3>
                 {g.topics.map((t) => (
                   <button key={t.id} className={`${styles.topic} ${active === t.id ? styles.topicActive : ''}`}
-                    onClick={() => load(t, spot, event)} disabled={!aiOn}>
-                    <span className={styles.topicIcon}
-                      style={t.tint ? ({ '--c': t.tint[0], '--rgb': t.tint[1] } as CSSProperties) : undefined}>
-                      <Icon name={t.icon} size={16} />
-                    </span>
+                    onClick={() => load(t, spot, event)}
+                    style={t.tint ? ({ '--c': t.tint[0], '--rgb': t.tint[1] } as CSSProperties) : undefined}
+                    disabled={!aiOn || (event !== null && g.title === 'Hazards' && EVENT_TOPIC[event.type] !== t.id)}>
+                    <span className={styles.topicIcon}><Icon name={t.icon} size={16} /></span>
                     <span className={styles.topicText}>
                       <span className={styles.topicLabel}>{t.label}</span>
                       <span className={styles.topicDesc}>{t.desc}</span>

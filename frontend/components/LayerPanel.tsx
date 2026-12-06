@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import Icon from './Icons';
 import styles from './LayerPanel.module.css';
 import {
-  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
+  EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
   MAX_TEST_FIRES, clockTime, isOneOff, speedText, timeAgo, turnText, uniqueAlerts, windText,
   type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
@@ -321,7 +321,7 @@ export default function LayerPanel(p: Props) {
           )}
           <Row label="Wind flow in all areas" icon={<Icon name="wind" />} checked={on.wind}
             onChange={(v) => set('wind', v)} />
-          <Row label="Protected areas (Natura 2000)" color={PROTECTED_COLOR} icon={<Icon name="shield" />}
+          <Row label="Protected areas (Natura 2000)" icon={<Icon name="shield" />}
             checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)}
             badge={hits.length > 0 ? hits.length : undefined} alert />
         </div>

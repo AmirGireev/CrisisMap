@@ -111,7 +111,9 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
 }
 
 export const AI_STORAGE_KEY = 'crismap-ai';
-export type AiEvent = { id: string; label: string; lng: number; lat: number };
+export type AiEvent = { id: string; type: string; label: string; lng: number; lat: number };
+export const EVENT_TOPIC: Record<string, string> = {
+  fire: 'fires', earthquake: 'quakes', storm: 'storms', flood: 'floods', temperature: 'temperature' };
 
 export function aiEnabled(): boolean {
   try {
@@ -174,7 +176,7 @@ export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'fl
 
 export const EVENT_TYPES: EventLayerType[] = [
   { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire' },
-  { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
+  { id: 'earthquake', key: 'quake', color: '#b07a45', label: 'Earthquakes', short: 'Earthquake' },
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm' },
   { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood' },
   { id: 'temperature', key: 'temperature', color: '#f59f00', label: 'Temperature warnings', short: 'Temperature' },

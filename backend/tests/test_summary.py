@@ -359,7 +359,7 @@ def test_prompt_hat_aufgabe_und_fakten_und_ortshinweis(lage, ki):
     summary.summarize(req('fires', lat=SPOT_FIRE[0], lon=SPOT_FIRE[1]))
     assert 'drive time of the fastest route' in ki['calls'][3][1]
     summary.summarize(req('fires', event_id='f1'))
-    assert 'An event on the map was chosen' in ki['calls'][4][1] and '"selected_event"' in ki['calls'][4][1]
+    assert 'Only one event on the map was chosen' in ki['calls'][4][1] and '"selected_event"' in ki['calls'][4][1]
     assert 'drive time' not in ki['calls'][4][1]
 
 
@@ -721,3 +721,12 @@ def test_warnungen_rueckblick_nur_ohne_aktive(lage):
 def test_kleine_ereignisse_zaehlen_im_assistenten_nicht(lage):
     lage.upsert([make_event('q9', 'earthquake', 39.9, -7.7, 1.7, minor=True, props={'place': 'Klein'})])
     assert summary.build_facts('quakes')['earthquakes']['total_shown'] == 2
+
+
+def test_event_prompt_ignores_topic_totals():
+    text = summary._prompt('quakes', '{}', 'event')
+    assert 'Only one event' in text
+    assert 'strongest one' not in text and 'how many earthquakes' not in text
+    assert 'five villages' not in text
+    assert 'five villages' in summary._prompt('fires', '{}', 'event')
+    assert 'strongest one' in summary._prompt('quakes', '{}', None)

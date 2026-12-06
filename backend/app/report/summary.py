@@ -98,9 +98,13 @@ TASKS = {
 SPOT_TASK = ' A spot on the map was chosen: answer for that spot and use the facts in selected_spot.'
 SPOT_ROUTE_TASK = (' If selected_spot has an escape_route with drive_minutes, add the drive time of the fastest route as '
                    'an estimate. If the route says the spot is outside all forecast fire zones, say so.')
-EVENT_TASK = (' An event on the map was chosen: answer about that event and use the facts in selected_event. If it is '
-              'minor, say so. Name at most five villages and five protected areas and say how many there are in total. '
-              'Say that forecasts are estimates. If still_active is false, say that it is over or no longer shown.')
+EVENT_TASK = ('Only one event on the map was chosen. Talk only about that event, using selected_event: what it is, '
+              'where, how strong, when it started or was detected. Do not mention any other event, any total or '
+              'whether it is the strongest. Do not explain the layer. If it is minor, say so. Say that forecasts '
+              'are estimates only if you give a forecast. If still_active is false, say that it is over or no longer '
+              'shown.')
+EVENT_FIRE_TASK = (' This is a wildfire: say where it burns and when it was detected. Name at most five villages and '
+                   'five protected areas that may be affected and say how many there are in total.')
 
 SECTIONS = {
     'overview': ('fires', 'quakes', 'storms', 'floods', 'temperature'),
@@ -689,7 +693,7 @@ def _generate(system, contents):
 def _prompt(topic, facts_json, mode=None):
     task = TASKS[topic]
     if mode == 'event':
-        task += EVENT_TASK
+        task = EVENT_TASK + (EVENT_FIRE_TASK if topic == 'fires' else '')
     elif mode == 'spot' and topic != 'spot':
         task += SPOT_TASK + (SPOT_ROUTE_TASK if topic == 'fires' else '')
     return f'TASK:\n{task}\n\nFACTS (JSON):\n{facts_json}'

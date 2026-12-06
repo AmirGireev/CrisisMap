@@ -183,7 +183,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onAsk?:
   if (typeof near.km === 'number') rows.push([`Distance to ${near.name}`, `${near.km} km`]);
   rows.push(['Source', String(p.source)]);
   const ask = onAsk && p.id && aiEnabled()
-    ? { label: 'Ask AI about this', run: () => onAsk({ id: p.id as string, label: eventLabel(p, lngLat.lat, lngLat.lng),
+    ? { label: 'Ask AI about this', run: () => onAsk({ id: p.id as string, type: p.type, label: eventLabel(p, lngLat.lat, lngLat.lng),
       lng: lngLat.lng, lat: lngLat.lat }) }
     : undefined;
   showPopup(map, lngLat, {
@@ -328,7 +328,7 @@ function addOverlayLayers(map: MapLibreMap) {
       'icon-allow-overlap': true } });
   map.addLayer({ id: 'route-start', type: 'circle', source: 'route',
     filter: ['all', IS_POINT, ['!', IS_END]] as never,
-    paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff',
+    paint: { 'circle-radius': 7, 'circle-color': '#b07a45', 'circle-stroke-color': '#fff',
       'circle-stroke-width': 2 } });
   map.addLayer({ id: 'route-end', type: 'circle', source: 'route', filter: ['all', IS_POINT, IS_END] as never,
     paint: { 'circle-radius': 7, 'circle-color': ROUTE_COLOR, 'circle-stroke-color': '#fff',
@@ -336,7 +336,7 @@ function addOverlayLayers(map: MapLibreMap) {
 
   map.addSource('summary-spot', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'summary-spot', type: 'circle', source: 'summary-spot', paint: {
-    'circle-radius': 8, 'circle-color': '#1c7ed6', 'circle-opacity': 0.25, 'circle-stroke-color': '#1c7ed6',
+    'circle-radius': 8, 'circle-color': '#b07a45', 'circle-opacity': 0.25, 'circle-stroke-color': '#b07a45',
     'circle-stroke-width': 3 } });
 
   map.addSource('places', { type: 'geojson', data: fc([]) });
@@ -413,7 +413,7 @@ function addPingLayers(map: MapLibreMap) {
   map.addSource('focus-ping', { type: 'geojson', data: fc([]) });
   for (const id of PING_IDS) {
     map.addLayer({ id, type: 'circle', source: 'focus-ping', paint: {
-      'circle-radius': 10, 'circle-color': '#1c7ed6', 'circle-opacity': 0, 'circle-stroke-color': '#1c7ed6',
+      'circle-radius': 10, 'circle-color': '#b07a45', 'circle-opacity': 0, 'circle-stroke-color': '#b07a45',
       'circle-stroke-width': 3, 'circle-stroke-opacity': 0, 'circle-pitch-alignment': 'map' } });
   }
 }
@@ -755,7 +755,7 @@ export default function HazardMap() {
           const test = hit !== undefined && asObject(hitProps?.props).test === true;
           const spot = hit && test ? { lng: hx, lat: hy } : { lng: e.lngLat.lng, lat: e.lngLat.lat };
           const chosen: AiEvent | null = hit && hitProps?.id && !test
-            ? { id: hitProps.id, label: eventLabel(hitProps, hy, hx), lng: hx, lat: hy } : null;
+            ? { id: hitProps.id, type: hitProps.type, label: eventLabel(hitProps, hy, hx), lng: hx, lat: hy } : null;
           const done = () => {
             setSummaryEvent(chosen);
             setSummarySpot(chosen ? null : spot);
