@@ -328,7 +328,7 @@ function addOverlayLayers(map: MapLibreMap) {
       'icon-allow-overlap': true } });
   map.addLayer({ id: 'route-start', type: 'circle', source: 'route',
     filter: ['all', IS_POINT, ['!', IS_END]] as never,
-    paint: { 'circle-radius': 7, 'circle-color': '#b07a45', 'circle-stroke-color': '#fff',
+    paint: { 'circle-radius': 7, 'circle-color': '#8d5524', 'circle-stroke-color': '#fff',
       'circle-stroke-width': 2 } });
   map.addLayer({ id: 'route-end', type: 'circle', source: 'route', filter: ['all', IS_POINT, IS_END] as never,
     paint: { 'circle-radius': 7, 'circle-color': ROUTE_COLOR, 'circle-stroke-color': '#fff',
@@ -336,7 +336,7 @@ function addOverlayLayers(map: MapLibreMap) {
 
   map.addSource('summary-spot', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'summary-spot', type: 'circle', source: 'summary-spot', paint: {
-    'circle-radius': 8, 'circle-color': '#b07a45', 'circle-opacity': 0.25, 'circle-stroke-color': '#b07a45',
+    'circle-radius': 8, 'circle-color': '#8d5524', 'circle-opacity': 0.25, 'circle-stroke-color': '#8d5524',
     'circle-stroke-width': 3 } });
 
   map.addSource('places', { type: 'geojson', data: fc([]) });
@@ -413,7 +413,7 @@ function addPingLayers(map: MapLibreMap) {
   map.addSource('focus-ping', { type: 'geojson', data: fc([]) });
   for (const id of PING_IDS) {
     map.addLayer({ id, type: 'circle', source: 'focus-ping', paint: {
-      'circle-radius': 10, 'circle-color': '#b07a45', 'circle-opacity': 0, 'circle-stroke-color': '#b07a45',
+      'circle-radius': 10, 'circle-color': '#8d5524', 'circle-opacity': 0, 'circle-stroke-color': '#8d5524',
       'circle-stroke-width': 3, 'circle-stroke-opacity': 0, 'circle-pitch-alignment': 'map' } });
   }
 }

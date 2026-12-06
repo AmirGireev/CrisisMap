@@ -36,9 +36,9 @@ const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] =
     { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm', tint: ['#9775fa', '151, 117, 250'] },
     { id: 'floods', label: 'Floods', desc: 'Heavy rain and flood alerts', icon: 'flood', tint: ['#0ca5b0', '12, 165, 176'] },
     { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature', tint: ['#f59f00', '245, 159, 0'] },
-    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#b07a45', '176, 122, 69'] },
+    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#8d5524', '141, 85, 36'] },
   ] },
-  { title: 'General', color: '#e6cf94', rgb: '230, 207, 148', topics: [
+  { title: 'General', color: '#c4a07a', rgb: '196, 160, 122', topics: [
     { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group', tint: ['#339af0', '51, 154, 240', '173, 181, 189'] },
     { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind', tint: ['#8ce99a', '140, 233, 154', '173, 181, 189'] },
     { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc', fixed: DATA_TEXT, tint: ['#f8f9fa', '248, 249, 250', '173, 181, 189'] },
