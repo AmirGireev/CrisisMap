@@ -184,3 +184,14 @@ def test_roads_and_places_ship_with_repo():
     assert 'backend/data/roads/' not in ignore
     assert 'backend/data/places.json' not in ignore
     assert 'backend/data/raw/' in ignore
+
+
+def test_gemini_env_values_are_trimmed(monkeypatch):
+    from app.report import gemini
+    seen = []
+    monkeypatch.setattr(gemini, '_ask', lambda client, model, *a: seen.append(model) or 'ok')
+    monkeypatch.setenv('GEMINI_API_KEY', ' key123 ')
+    monkeypatch.setenv('GEMINI_MODEL', ' gemini-test-flash ')
+    monkeypatch.setenv('GEMINI_FALLBACK_MODEL', ' ')
+    assert gemini.call_gemini('s', 'c') == 'ok'
+    assert seen == ['gemini-test-flash']

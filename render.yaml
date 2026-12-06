@@ -22,7 +22,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        sync: false
+      - key: GEMINI_FALLBACK_MODEL
+        sync: false
       - key: INGEST_TOKEN
         sync: false
       - key: ALLOWED_ORIGINS

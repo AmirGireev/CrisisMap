@@ -205,13 +205,13 @@ def _ask(client, model, system, contents, max_tokens):
 
 
 def call_gemini(system, contents, max_tokens=1024):
-    key = os.environ.get('GEMINI_API_KEY')
+    key = (os.environ.get('GEMINI_API_KEY') or '').strip()
     if not key or key == 'dein_key':
         raise RuntimeError('kein Gemini-Schlüssel')
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
-    model = os.environ.get('GEMINI_MODEL') or 'gemini-2.5-flash'
+    model = (os.environ.get('GEMINI_MODEL') or '').strip() or 'gemini-2.5-flash'
     fallback = (os.environ.get('GEMINI_FALLBACK_MODEL') or '').strip()
     try:
         return _ask(client, model, system, contents, max_tokens)
