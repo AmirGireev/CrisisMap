@@ -126,11 +126,6 @@ export function uniqueAlerts(alerts: ProtectedAlert[]): ProtectedAlert[] {
   return [...best.values()].sort((a, b) => a.hours - b.hours || a.area_name.localeCompare(b.area_name));
 }
 
-export function alertText(a: ProtectedAlert): string {
-  const when = a.hours === 0 ? 'now' : `within ${a.hours} h`;
-  return `Fire may reach ${a.area_name} (${a.area_code}) ${when} (estimate)`;
-}
-
 export type Place = { name: string; lon: number; lat: number; status_now: string; level: string;
   latest_departure_h: number | null; leave_by: string | null };
 

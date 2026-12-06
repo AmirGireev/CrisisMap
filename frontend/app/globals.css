@@ -49,77 +49,163 @@ a {
 
 /* Info-Fenster */
 .maplibregl-popup .maplibregl-popup-content {
-  background: rgba(22, 24, 29, 0.94);
+  overflow: hidden;
+  background: rgba(20, 22, 28, 0.97);
   color: #e9ecef;
   font-family: inherit;
   color-scheme: dark;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  padding: 10px 14px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.3);
   font-size: 13px;
   line-height: 1.45;
 }
 
-.maplibregl-popup .maplibregl-popup-content strong {
-  display: block;
-  margin-bottom: 3px;
-  font-size: 14px;
+.maplibregl-popup .maplibregl-popup-close-button {
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: #adb5bd;
+  font-size: 18px;
+  line-height: 1;
 }
 
-.maplibregl-popup .maplibregl-popup-close-button {
-  color: #adb5bd;
+.maplibregl-popup .maplibregl-popup-close-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
 }
 
 .maplibregl-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
 .maplibregl-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
 .maplibregl-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
-  border-top-color: rgba(22, 24, 29, 0.94);
+  border-top-color: rgba(20, 22, 28, 0.97);
 }
 
 .maplibregl-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
 .maplibregl-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
 .maplibregl-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
-  border-bottom-color: rgba(22, 24, 29, 0.94);
+  border-bottom-color: rgba(20, 22, 28, 0.97);
 }
 
 .maplibregl-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-  border-right-color: rgba(22, 24, 29, 0.94);
+  border-right-color: rgba(20, 22, 28, 0.97);
 }
 
 .maplibregl-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-  border-left-color: rgba(22, 24, 29, 0.94);
+  border-left-color: rgba(20, 22, 28, 0.97);
 }
 
 .cm-pop {
-  min-width: 220px;
+  --accent: #74c0fc;
+  min-width: 250px;
+}
+
+.cm-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 40px 12px 14px;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 75%),
+    rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cm-pop-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 14px var(--accent);
+}
+
+.cm-pop-names {
+  min-width: 0;
 }
 
 .cm-pop-title {
   display: block;
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+  color: #fff;
 }
 
 .cm-pop-type {
-  color: #98a2ad;
-  font-size: 12px;
+  margin-top: 2px;
+  color: #b4bdc8;
+  font-size: 12.5px;
+}
+
+.cm-pop-tag {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #dee2e6;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.cm-pop-body {
+  padding: 10px 14px 13px;
 }
 
 .cm-pop-big {
-  margin: 8px 0 2px;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1;
+  margin: 2px 0 8px;
+  color: color-mix(in srgb, var(--accent) 55%, #ffffff);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
 }
 
 .cm-pop-big span {
-  margin-left: 6px;
+  margin-left: 7px;
   color: #98a2ad;
   font-size: 12px;
   font-weight: 400;
+  letter-spacing: 0;
 }
 
-.cm-pop-small {
+.cm-pop-lead {
+  margin-bottom: 8px;
+  color: #f1f3f5;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.cm-pop-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12.5px;
+}
+
+.cm-pop-row span {
   color: #98a2ad;
+}
+
+.cm-pop-row b {
+  font-weight: 550;
+  color: #e9ecef;
+  text-align: right;
+}
+
+.cm-pop-note {
+  margin-top: 9px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ced4da;
   font-size: 12px;
 }

@@ -1,6 +1,10 @@
-// Kleine Statusleiste oben links mit Live-Punkt, Anzahl der Ereignisse, Abrufzeit und dem Schutzgebiets-Hinweis.
+// Kleine Statusleiste oben links mit Live-Punkt, Anzahl der Ereignisse, Abrufzeit und der aufklappbaren Schutzgebiets-Liste.
+'use client';
+import { useState } from 'react';
+import Icon from './Icons';
 import styles from './StatusBar.module.css';
 import { EVENT_TYPES, clockTime } from './mapConfig';
+import type { ProtectedAlert } from '../lib/hazardModel';
 
 const NOUN: Record<string, [string, string]> = {
   fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['flood', 'floods'],
@@ -11,7 +15,7 @@ type Props = {
   reachable: boolean | null;
   lastCheck: string | null;
   stale: boolean;
-  alert: string;
+  alerts: ProtectedAlert[];
 };
 
 function state(p: Props): { label: string; dot: string } {
@@ -20,6 +24,46 @@ function state(p: Props): { label: string; dot: string } {
   if (p.lastCheck === null) return { label: 'No data', dot: `${styles.dot} ${styles.dotWarn}` };
   if (p.stale) return { label: 'Delayed', dot: `${styles.dot} ${styles.dotWarn}` };
   return { label: 'Live', dot: `${styles.dot} ${styles.dotLive}` };
+}
+
+const when = (hours: number) => (hours === 0 ? 'now' : `within ${hours} h`);
+const heat = (hours: number) => (hours <= 3 ? styles.hot : hours <= 6 ? styles.warm : styles.mild);
+
+function AlertCard({ alerts }: { alerts: ProtectedAlert[] }) {
+  const [open, setOpen] = useState(false);
+  const first = alerts[0];
+  const n = alerts.length;
+  return (
+    <div role="status" className={styles.alert}>
+      <button className={styles.alertHead} onClick={() => setOpen(!open)} aria-expanded={open}
+        aria-label="Protected areas that the fire may reach: show or hide the list">
+        <span className={styles.alertIcon}><Icon name="shield" size={16} /></span>
+        <span className={styles.alertText}>
+          <strong>Fire may reach {n} protected area{n === 1 ? '' : 's'}</strong>
+          <span>{open ? 'Estimate from the fire forecast' : `${first.area_name} · ${when(first.hours)}`}</span>
+        </span>
+        <span className={`${styles.alertChevron} ${open ? styles.alertChevronOpen : ''}`}>
+          <Icon name="chevron" size={15} />
+        </span>
+      </button>
+      {open && (
+        <>
+          <ul className={styles.alertList}>
+            {alerts.map((a) => (
+              <li key={a.area_code} className={styles.alertRow}>
+                <span className={styles.alertName}>
+                  {a.area_name}
+                  <small>{a.area_code}</small>
+                </span>
+                <span className={`${styles.pill} ${heat(a.hours)}`}>{when(a.hours)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className={styles.alertNote}>Estimates. Not an official warning.</div>
+        </>
+      )}
+    </div>
+  );
 }
 
 export default function StatusBar(p: Props) {
@@ -42,7 +86,7 @@ export default function StatusBar(p: Props) {
         })}
         {p.lastCheck && <span className={styles.time}>checked {clockTime(p.lastCheck)}</span>}
       </div>
-      {p.alert && <div role="status" className={styles.alert}>{p.alert}</div>}
+      {p.alerts.length > 0 && <AlertCard alerts={p.alerts} />}
     </div>
   );
 }

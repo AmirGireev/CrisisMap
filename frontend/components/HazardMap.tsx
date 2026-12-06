@@ -14,7 +14,7 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
+  MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
   replayLabel, stormInfo, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
@@ -58,23 +58,44 @@ function featuresAt(map: MapLibreMap, point: PointLike, ids: string[]): MapGeoJS
   return map.queryRenderedFeatures(point, { layers: ids.filter((id) => map.getLayer(id)) });
 }
 
-function alertSummary(alerts: ProtectedAlert[]): string {
-  if (alerts.length === 0) return '';
-  const first = alertText(alerts[0]);
-  return alerts.length > 1 ? `${first} · ${alerts.length - 1} more` : first;
+type PopSpec = { accent: string; title: string; sub?: string; tag?: string; big?: string; unit?: string;
+  lead?: string; rows?: [string, string][]; note?: string };
+
+function popupBox(s: PopSpec): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'cm-pop';
+  box.style.setProperty('--accent', s.accent);
+  const head = document.createElement('div');
+  head.className = 'cm-pop-head';
+  head.append(textEl('span', '', 'cm-pop-dot'));
+  const names = document.createElement('div');
+  names.className = 'cm-pop-names';
+  names.append(textEl('strong', s.title, 'cm-pop-title'));
+  if (s.sub) names.append(textEl('div', s.sub, 'cm-pop-type'));
+  head.append(names);
+  if (s.tag) head.append(textEl('span', s.tag, 'cm-pop-tag'));
+  box.append(head);
+  const body = document.createElement('div');
+  body.className = 'cm-pop-body';
+  if (s.big) {
+    const big = textEl('div', s.big, 'cm-pop-big');
+    if (s.unit) big.append(textEl('span', s.unit));
+    body.append(big);
+  }
+  if (s.lead) body.append(textEl('div', s.lead, 'cm-pop-lead'));
+  for (const [label, value] of s.rows ?? []) {
+    const row = document.createElement('div');
+    row.className = 'cm-pop-row';
+    row.append(textEl('span', label), textEl('b', value));
+    body.append(row);
+  }
+  if (s.note) body.append(textEl('div', s.note, 'cm-pop-note'));
+  box.append(body);
+  return box;
 }
 
-function showPopup(map: MapLibreMap, lngLat: LngLat, title: string, lines: string[]) {
-  const box = document.createElement('div');
-  const head = document.createElement('strong');
-  head.textContent = title;
-  box.append(head);
-  for (const line of lines) {
-    const row = document.createElement('div');
-    row.textContent = line;
-    box.append(row);
-  }
-  new Popup({ maxWidth: '260px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+function showPopup(map: MapLibreMap, lngLat: LngLat, spec: PopSpec) {
+  new Popup({ maxWidth: '300px' }).setLngLat(lngLat).setDOMContent(popupBox(spec)).addTo(map);
 }
 
 // Quellenangabe
@@ -117,32 +138,23 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   let where = placeName(extra) ?? '';
   if (storm) where = storm.where;
   else if (typeof near.name === 'string') where = `Near ${near.name}`;
+  const accent = t?.color ?? '#868e96';
 
-  const box = document.createElement('div');
-  box.className = 'cm-pop';
   if (extra.test === true) {
-    box.append(textEl('strong', 'Test fire', 'cm-pop-title'), textEl('div', 'Only visible to you, gone on reload', 'cm-pop-type'),
-      textEl('div', 'Not a real fire', 'cm-pop-small'));
-    new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+    showPopup(map, lngLat, { accent, title: 'Test fire', sub: 'Only visible to you, gone on reload', tag: 'Test',
+      note: 'Not a real fire.' });
     return;
   }
   const endedAt = typeof p.ended_ts === 'string' && !isOneOff(p.type) ? p.ended_ts : null;
-  const sub = [where, endedAt ? 'ended' : ''].filter(Boolean).join(' · ');
-  box.append(textEl('strong', storm ? storm.kind : (t?.short ?? p.type), 'cm-pop-title'));
-  if (sub) box.append(textEl('div', sub, 'cm-pop-type'));
-  const big = textEl('div', storm ? storm.strength : Number(p.severity).toFixed(1), 'cm-pop-big');
-  if (!storm) big.append(textEl('span', STRENGTH_LABEL[p.type] ?? 'strength'));
-  if (endedAt) {
-    box.append(big, textEl('div', `Ended ${timeAgo(endedAt)}`, 'cm-pop-small'),
-      textEl('div', `Started: ${fullTime(p.ts)}`), textEl('div', `Ended: ${fullTime(endedAt)}`));
-  } else {
-    box.append(big, textEl('div', `Detected ${timeAgo(p.ts)}`, 'cm-pop-small'),
-      textEl('div', `Time: ${fullTime(p.ts)}`));
-  }
-  if (storm?.kind === 'Heavy rain') box.append(textEl('div', 'Heavy rain warning, not a confirmed flood.', 'cm-pop-small'));
-  if (typeof near.km === 'number') box.append(textEl('div', `Distance to ${near.name}: ${near.km} km`));
-  box.append(textEl('div', `Source: ${p.source}`, 'cm-pop-small'));
-  new Popup({ maxWidth: '280px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+  const rows: [string, string][] = endedAt
+    ? [['Ended', timeAgo(endedAt)], ['Started', fullTime(p.ts)], ['Ended at', fullTime(endedAt)]]
+    : [['Detected', timeAgo(p.ts)], ['Time', fullTime(p.ts)]];
+  if (typeof near.km === 'number') rows.push([`Distance to ${near.name}`, `${near.km} km`]);
+  rows.push(['Source', String(p.source)]);
+  showPopup(map, lngLat, {
+    accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined, tag: endedAt ? 'Ended' : undefined,
+    big: storm ? storm.strength : Number(p.severity).toFixed(1), unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
+    rows, note: storm?.kind === 'Heavy rain' ? 'Heavy rain warning, not a confirmed flood.' : undefined });
 }
 
 async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
@@ -699,8 +711,8 @@ export default function HazardMap() {
         const place = featuresAt(map, e.point, ['places']);
         if (place.length) {
           const p = place[0].properties as Place;
-          showPopup(map, e.lngLat, p.name, [
-            PLACE_LABEL[p.level] ?? p.level, leaveText(p), 'Not an official warning']);
+          showPopup(map, e.lngLat, { accent: PLACE_COLOR[p.level] ?? PLACE_COLOR.unknown, title: p.name,
+            sub: PLACE_LABEL[p.level] ?? p.level, lead: leaveText(p), note: 'Not an official warning.' });
           return;
         }
         if (escapeRef.current) {
@@ -717,7 +729,8 @@ export default function HazardMap() {
         const area = featuresAt(map, e.point, ['protected-fill']);
         if (area.length) {
           const p = area[0].properties as { name: string; code: string };
-          showPopup(map, e.lngLat, p.name, [`Code: ${p.code}`, 'Natura 2000 protected area']);
+          showPopup(map, e.lngLat, { accent: PROTECTED_COLOR, title: p.name, sub: 'Natura 2000 protected area',
+            rows: [['Code', p.code]] });
         }
       });
       for (const id of [...clusterLayers, 'places']) {
@@ -1014,7 +1027,7 @@ export default function HazardMap() {
     <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
       <div ref={ref} style={{ width: '100%', height: '100%', opacity: revealed ? 1 : 0, transition: 'opacity 0.4s' }} />
       <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
-        alert={alertSummary(alerts)} />
+        alerts={alerts} />
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards route={route} onClearRoute={clearRoute} placing={placeOn} testCount={testFires.length}
         onDonePlacing={() => setPlacing(false)} />
