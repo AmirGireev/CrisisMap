@@ -13,10 +13,10 @@ import WindFlow from './WindFlow';
 import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
-  API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
+  API, DEFAULT_ON, aiEnabled, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
   replayLabel, stormInfo, timeAgo, uniqueAlerts,
-  type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
+  type AiEvent, type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
 import type { Focus, ProtectedAlert } from '../lib/hazardModel';
@@ -25,8 +25,9 @@ import type { Focus, ProtectedAlert } from '../lib/hazardModel';
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
 
 type LngLat = { lng: number; lat: number };
+const PICK_RADIUS = 12;
 type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
-  props: unknown; near: unknown; ended_ts?: string; minor?: boolean };
+  props: unknown; near: unknown; ended_ts?: string; minor?: boolean; id?: string };
 type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
 
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
@@ -59,7 +60,8 @@ function featuresAt(map: MapLibreMap, point: PointLike, ids: string[]): MapGeoJS
 }
 
 type PopSpec = { accent: string; title: string; sub?: string; tag?: string; big?: string; unit?: string;
-  level?: string; lead?: string; rows?: [string, string][]; note?: string };
+  level?: string; tone?: string; lead?: string; rows?: [string, string][]; note?: string;
+  action?: { label: string; run: () => void } };
 
 const LEVEL_COLOR: Record<string, string> = { yellow: '#ffd43b', orange: '#ff922b', red: '#ff6b6b' };
 
@@ -81,7 +83,7 @@ function popupBox(s: PopSpec): HTMLElement {
   body.className = 'cm-pop-body';
   if (s.big) {
     const big = textEl('div', s.big, s.level ? 'cm-pop-big cm-pop-big-level' : 'cm-pop-big');
-    if (s.level) big.style.color = LEVEL_COLOR[s.level] ?? '';
+    if (s.level || s.tone) big.style.color = LEVEL_COLOR[s.level ?? s.tone ?? ''] ?? '';
     if (s.unit) big.append(textEl('span', s.unit));
     body.append(big);
   }
@@ -93,12 +95,22 @@ function popupBox(s: PopSpec): HTMLElement {
     body.append(row);
   }
   if (s.note) body.append(textEl('div', s.note, 'cm-pop-note'));
+  if (s.action) {
+    const button = textEl('button', s.action.label, 'cm-pop-action');
+    button.addEventListener('click', s.action.run);
+    body.append(button);
+  }
   box.append(body);
   return box;
 }
 
 function showPopup(map: MapLibreMap, lngLat: LngLat, spec: PopSpec) {
-  new Popup({ maxWidth: '300px' }).setLngLat(lngLat).setDOMContent(popupBox(spec)).addTo(map);
+  const popup = new Popup({ maxWidth: '300px' }).setLngLat(lngLat);
+  if (spec.action) {
+    const run = spec.action.run;
+    spec = { ...spec, action: { ...spec.action, run: () => { run(); popup.remove(); } } };
+  }
+  popup.setDOMContent(popupBox(spec)).addTo(map);
 }
 
 // Quellenangabe
@@ -133,7 +145,21 @@ function textEl(tag: string, content: string, className?: string): HTMLElement {
 
 const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude' };
 
-function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
+const quakeLevel = (mag: number) => (mag < 2 ? 'yellow' : mag <= 4 ? 'orange' : 'red');
+
+function eventLabel(p: EventProps, lat: number, lon: number): string {
+  const t = EVENT_TYPES.find((x) => x.id === p.type);
+  const extra = asObject(p.props);
+  if (hasStormInfo(p.type)) {
+    const s = stormInfo(extra, lat, lon);
+    return `${s.kind}, ${s.where}`;
+  }
+  if (p.type === 'earthquake') return `Earthquake, magnitude ${Number(p.severity).toFixed(1)}`;
+  const near = asObject(p.near);
+  return typeof near.name === 'string' ? `${t?.short ?? 'Event'} near ${near.name}` : (t?.short ?? 'Event');
+}
+
+function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onAsk?: (ev: AiEvent) => void) {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
   const extra = asObject(p.props);
   const near = asObject(p.near);
@@ -142,6 +168,8 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   if (storm) where = storm.where;
   else if (typeof near.name === 'string') where = `Near ${near.name}`;
   const accent = t?.color ?? '#868e96';
+  const quake = p.type === 'earthquake';
+  const mag = Number(p.severity);
 
   if (extra.test === true) {
     showPopup(map, lngLat, { accent, title: 'Test fire', sub: 'Only visible to you, gone on reload', tag: 'Test',
@@ -154,11 +182,17 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
     : [['Detected', timeAgo(p.ts)], ['Time', fullTime(p.ts)]];
   if (typeof near.km === 'number') rows.push([`Distance to ${near.name}`, `${near.km} km`]);
   rows.push(['Source', String(p.source)]);
+  const ask = onAsk && p.id && aiEnabled()
+    ? { label: 'Ask AI about this', run: () => onAsk({ id: p.id as string, label: eventLabel(p, lngLat.lat, lngLat.lng),
+      lng: lngLat.lng, lat: lngLat.lat }) }
+    : undefined;
   showPopup(map, lngLat, {
-    accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined,
+    accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined, action: ask,
     tag: endedAt ? 'Ended' : p.minor ? 'Minor' : undefined,
-    big: storm ? storm.strength : Number(p.severity).toFixed(1), unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
-    level: storm ? String(extra.alert ?? '').toLowerCase() || 'none' : undefined, rows });
+    big: storm ? storm.strength : Number(p.severity).toFixed(1),
+    unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
+    level: storm ? String(extra.alert ?? '').toLowerCase() || 'none' : undefined,
+    tone: quake ? quakeLevel(mag) : undefined, rows });
 }
 
 async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
@@ -556,6 +590,8 @@ export default function HazardMap() {
   const [simResult, setSimResult] = useState<SimResult | null>(null);
   const [summarySpot, setSummarySpot] = useState<LngLat | null>(null);
   const [summaryPicking, setSummaryPicking] = useState(false);
+  const [summaryEvent, setSummaryEvent] = useState<AiEvent | null>(null);
+  const [aiToken, setAiToken] = useState(0);
   const [focusPoints, setFocusPoints] = useState<Focus[]>([]);
   const [testFires, setTestFires] = useState<TestFire[]>([]);
   const [placing, setPlacing] = useState(false);
@@ -705,8 +741,26 @@ export default function HazardMap() {
           return;
         }
         if (summaryPickRef.current) {
-          const spot = { lng: e.lngLat.lng, lat: e.lngLat.lat };
-          const done = () => { setSummarySpot(spot); setSummaryPicking(false); };
+          const clusters = featuresAt(map, e.point, clusterLayers);
+          if (clusters.length) {
+            await zoomIntoCluster(map, clusters[0]);
+            return;
+          }
+          const [px, py] = [e.point.x, e.point.y];
+          const near = map.queryRenderedFeatures([[px - PICK_RADIUS, py - PICK_RADIUS], [px + PICK_RADIUS, py + PICK_RADIUS]],
+            { layers: pointLayers.filter((id) => map.getLayer(id)) });
+          const hit = near[0];
+          const hitProps = hit?.properties as EventProps | undefined;
+          const [hx, hy] = hit ? (hit.geometry as unknown as { coordinates: number[] }).coordinates : [0, 0];
+          const test = hit !== undefined && asObject(hitProps?.props).test === true;
+          const spot = hit && test ? { lng: hx, lat: hy } : { lng: e.lngLat.lng, lat: e.lngLat.lat };
+          const chosen: AiEvent | null = hit && hitProps?.id && !test
+            ? { id: hitProps.id, label: eventLabel(hitProps, hy, hx), lng: hx, lat: hy } : null;
+          const done = () => {
+            setSummaryEvent(chosen);
+            setSummarySpot(chosen ? null : spot);
+            setSummaryPicking(false);
+          };
           if (e.originalEvent instanceof MouseEvent && e.originalEvent.buttons) {
             window.addEventListener('pointerup', done, { once: true });
           } else {
@@ -734,7 +788,12 @@ export default function HazardMap() {
         }
         const ev = featuresAt(map, e.point, pointLayers);
         if (ev.length) {
-          showEventPopup(map, e.lngLat, ev[0].properties as EventProps);
+          showEventPopup(map, e.lngLat, ev[0].properties as EventProps, (item) => {
+            setSummaryEvent(item);
+            setSummarySpot(null);
+            setSummaryPicking(false);
+            setAiToken((n) => n + 1);
+          });
           return;
         }
         const area = featuresAt(map, e.point, ['protected-fill']);
@@ -743,6 +802,13 @@ export default function HazardMap() {
           showPopup(map, e.lngLat, { accent: PROTECTED_COLOR, title: p.name, sub: 'Natura 2000 protected area',
             rows: [['Code', p.code]] });
         }
+      });
+      map.on('mousemove', (e) => {
+        if (!summaryPickRef.current) return;
+        const { x, y } = e.point;
+        const hit = map.queryRenderedFeatures([[x - PICK_RADIUS, y - PICK_RADIUS], [x + PICK_RADIUS, y + PICK_RADIUS]],
+          { layers: [...pointLayers, ...clusterLayers].filter((id) => map.getLayer(id)) });
+        map.getCanvas().style.cursor = hit.length ? 'pointer' : 'crosshair';
       });
       for (const id of [...clusterLayers, 'places']) {
         map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -894,8 +960,9 @@ export default function HazardMap() {
     const map = mapRef.current;
     if (!map || !ready) return;
     map.getCanvas().style.cursor = summaryPicking ? 'crosshair' : '';
-    setSourceData(map, 'summary-spot', fc(summarySpot ? [pointFeature(summarySpot.lng, summarySpot.lat)] : []));
-  }, [ready, summarySpot, summaryPicking]);
+    const mark = summaryEvent ?? summarySpot;
+    setSourceData(map, 'summary-spot', fc(mark ? [pointFeature(mark.lng, mark.lat)] : []));
+  }, [ready, summarySpot, summaryEvent, summaryPicking]);
 
   // Fokus-Ping
   useEffect(() => {
@@ -1048,8 +1115,10 @@ export default function HazardMap() {
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards route={route} onClearRoute={clearRoute} placing={placeOn} testCount={testFires.length}
         onDonePlacing={() => setPlacing(false)} />
-      <SummaryPanel spot={summarySpot} testFires={testFires} picking={summaryPicking} onFocus={setFocusPoints}
-        onPick={() => { setPlacing(false); setSummaryPicking(!summaryPicking); }} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
+      <SummaryPanel spot={summarySpot} event={summaryEvent} openToken={aiToken} testFires={testFires} picking={summaryPicking}
+        onFocus={setFocusPoints} onPick={() => { setPlacing(false); setSummaryPicking(!summaryPicking); }}
+        onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }}
+        onClearEvent={() => { setSummaryEvent(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}

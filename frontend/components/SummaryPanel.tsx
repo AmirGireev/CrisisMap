@@ -1,63 +1,52 @@
-// Bereich unten in der Karte mit dem KI-Assistenten: Ort wählen oder Thema antippen, dann kommt eine kurze Zusammenfassung; mit An/Aus-Schalter.
+// Bereich unten in der Karte mit dem KI-Assistenten: Ort oder Ereignis wählen, Thema antippen, dann kommt eine kurze Zusammenfassung; mit An/Aus-Schalter.
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import Icon from './Icons';
 import styles from './SummaryPanel.module.css';
-import { API, type TestFire } from './mapConfig';
+import { AI_STORAGE_KEY, API, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
 type Topic = { id: string; label: string; desc: string; icon: string };
-type Result = { title: string; text: string; spot: boolean; ok: boolean; tests: boolean };
+type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
 type Props = {
   spot: { lng: number; lat: number } | null;
+  event: AiEvent | null;
+  openToken: number;
   picking: boolean;
   onPick: () => void;
   onClearSpot: () => void;
+  onClearEvent: () => void;
   onFocus: (points: Focus[]) => void;
   testFires: TestFire[];
 };
 
-const STORAGE_KEY = 'crismap-ai';
+const DETAIL = new Set(['fires', 'storms', 'floods', 'temperature', 'quakes']);
 const MIN_W = 340;
 const MIN_H = 180;
 const EDGES: Edge[] = ['n', 'w', 'e', 'nw', 'ne'];
 const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] = [
+  { title: 'Hazards', color: '#ff6b6b', rgb: '255, 107, 107', topics: [
+    { id: 'fires', label: 'Wildfires', desc: 'Fires, villages, protected areas', icon: 'fire' },
+    { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm' },
+    { id: 'floods', label: 'Floods', desc: 'Heavy rain and flood alerts', icon: 'flood' },
+    { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature' },
+    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake' },
+  ] },
   { title: 'General', color: '#ffd43b', rgb: '255, 212, 59', topics: [
     { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group' },
-    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
-  ] },
-  { title: 'Fires', color: '#ff6b6b', rgb: '255, 107, 107', topics: [
-    { id: 'fires', label: 'Wildfires', desc: 'Where it burns now', icon: 'fire' },
-    { id: 'forecast', label: 'Fire forecast', desc: 'Where it may spread', icon: 'clock' },
-    { id: 'protected', label: 'Protected areas', desc: 'Nature areas at risk', icon: 'shield' },
-  ] },
-  { title: 'Weather and nature', color: '#69db7c', rgb: '105, 219, 124', topics: [
     { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind' },
-    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake' },
-    { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm' },
-  ] },
-  { title: 'People', color: '#ffa94d', rgb: '255, 169, 77', topics: [
-    { id: 'villages', label: 'Village warnings', desc: 'Villages that may be cut off', icon: 'house' },
-    { id: 'escape', label: 'Escape spots', desc: 'Nearest safe places', icon: 'route' },
+    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc' },
   ] },
 ];
 
-function readSwitch(): boolean {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFocus, testFires }: Props) {
+export default function SummaryPanel({ spot, event, openToken, picking, onPick, onClearSpot, onClearEvent, onFocus, testFires }: Props) {
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<Size>({ w: null, h: null });
   const boxRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [aiOn, setAiOn] = useState(readSwitch);
+  const [aiOn, setAiOn] = useState(aiEnabled);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -65,7 +54,8 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   const testRef = useRef(testFires);
   useEffect(() => { testRef.current = testFires; });
 
-  const load = useCallback(async (topic: { id: string; label: string }, at: { lng: number; lat: number } | null) => {
+  const load = useCallback(async (topic: { id: string; label: string }, at: { lng: number; lat: number } | null,
+    ev: AiEvent | null) => {
     pending.current?.abort();
     const ctrl = new AbortController();
     pending.current = ctrl;
@@ -74,11 +64,12 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     setOpen(false);
     onFocus([]);
     const tests = testRef.current.map(({ lat, lon }) => ({ lat, lon }));
-    const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, spot: at !== null, ok, tests: tests.length > 0 });
+    const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, scoped: at !== null || ev !== null,
+      ok, tests: tests.length > 0, hint: DETAIL.has(topic.id) && ev === null });
     try {
       const res = await fetch(`${API}/summary`, { method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.id, ...(at ? { lat: at.lat, lon: at.lng } : {}),
+        body: JSON.stringify({ topic: topic.id, ...(ev ? { event_id: ev.id } : at ? { lat: at.lat, lon: at.lng } : {}),
           ...(tests.length ? { points: tests } : {}) }) });
       if (res.status === 429) {
         show('Too many requests. Please wait a moment.', false);
@@ -96,7 +87,14 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     }
   }, [onFocus]);
 
-  // Ort wählen
+  // Von außen öffnen
+  const [seenToken, setSeenToken] = useState(openToken);
+  if (openToken !== seenToken) {
+    setSeenToken(openToken);
+    setOpen(true);
+  }
+
+  // Auswahl treffen
   const [seenPicking, setSeenPicking] = useState(picking);
   const [guard, setGuard] = useState(false);
   if (picking !== seenPicking) {
@@ -122,7 +120,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   const switchAi = (value: boolean) => {
     setAiOn(value);
     try {
-      window.localStorage.setItem(STORAGE_KEY, value ? 'on' : 'off');
+      window.localStorage.setItem(AI_STORAGE_KEY, value ? 'on' : 'off');
     } catch {
       // Ohne Speicher
     }
@@ -140,7 +138,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     }
   }, []);
 
-  useLayoutEffect(fit, [fit, open, picking, result, busy, spot, aiOn, size]);
+  useLayoutEffect(fit, [fit, open, picking, result, busy, spot, event, aiOn, size]);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -180,9 +178,10 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     target.addEventListener('pointercancel', stop);
   };
 
-  const clearSpot = () => {
+  const clearSelection = () => {
     onClearSpot();
-    if (result?.spot) clearResult();
+    onClearEvent();
+    if (result?.scoped) clearResult();
   };
 
   if (picking) {
@@ -190,7 +189,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
       <div className={styles.dock}>
         <div className={styles.pickBar} role="status">
           <span className={styles.spotIcon}><Icon name="pin" size={16} /></span>
-          <span className={styles.pickText}>Click on the map to choose a spot</span>
+          <span className={styles.pickText}>Click on the map to choose a spot or an event</span>
           <button className={styles.spotButton} onClick={onPick}>Cancel</button>
         </div>
       </div>
@@ -216,7 +215,8 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
               ? <span className={styles.working}>Writing summary...</span>
               : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
             <span className={styles.cardNote}>
-              AI-generated from estimated values{result?.tests ? ' (includes your test fires)' : ''}. Click to open the AI Assistant.
+              AI-generated from estimated values{result?.tests ? ' (includes your test fires)' : ''}.
+              {result?.hint ? ' Choose an event on the map for details.' : ''} Click to open the AI Assistant.
             </span>
           </button>
         </div>
@@ -263,17 +263,18 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
         <div className={styles.body} ref={bodyRef}>
           {!aiOn && <div className={styles.off}>The AI Assistant is switched off. Nothing is sent.</div>}
 
-          <div className={`${styles.spotCard} ${spot ? styles.spotCardOn : ''}`}>
+          <div className={`${styles.spotCard} ${spot || event ? styles.spotCardOn : ''}`}>
             <span className={styles.spotIcon}><Icon name="pin" size={20} /></span>
             <div className={styles.spotText}>
-              <strong>{spot ? 'Spot chosen' : 'Ask about a place'}</strong>
+              <strong>{event ? 'Event chosen' : spot ? 'Spot chosen' : 'Ask about a place or event'}</strong>
               <span>
-                {spot ? `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}` : 'Click a place on the map to get a summary for it.'}
+                {event ? event.label : spot ? `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}`
+                  : 'Click a place or an event on the map to get details.'}
               </span>
             </div>
-            {spot && <button className={styles.link} onClick={clearSpot}>Remove</button>}
+            {(spot || event) && <button className={styles.link} onClick={clearSelection}>Remove</button>}
             <button className={styles.spotButton} onClick={onPick} disabled={!aiOn}>
-              {spot ? 'Choose another spot' : 'Choose a spot on the map'}
+              {spot || event ? 'Choose another' : 'Choose a spot or event on the map'}
             </button>
           </div>
 
@@ -283,7 +284,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
                 <h3 className={styles.groupTitle}>{g.title}</h3>
                 {g.topics.map((t) => (
                   <button key={t.id} className={`${styles.topic} ${active === t.id ? styles.topicActive : ''}`}
-                    onClick={() => load(t, spot)} disabled={!aiOn}>
+                    onClick={() => load(t, spot, event)} disabled={!aiOn}>
                     <span className={styles.topicIcon}><Icon name={t.icon} size={16} /></span>
                     <span className={styles.topicText}>
                       <span className={styles.topicLabel}>{t.label}</span>

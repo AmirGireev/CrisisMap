@@ -122,16 +122,18 @@ class TestPoint(Strict):
 
 class SummaryRequest(Strict):
     model_config = ConfigDict(extra='forbid')
-    topic: Literal['overview', 'fires', 'protected', 'villages', 'wind', 'forecast', 'escape', 'quakes',
-                   'storms', 'data', 'spot']
+    topic: Literal['overview', 'fires', 'storms', 'floods', 'temperature', 'quakes', 'wind', 'data', 'spot']
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     points: list[TestPoint] = Field(default_factory=list, max_length=5)
+    event_id: str | None = Field(default=None, min_length=1, max_length=200)
 
     @model_validator(mode='after')
     def _spot(self):
         if (self.lat is None) != (self.lon is None):
             raise ValueError('lat und lon nur zusammen')
+        if self.event_id and self.lat is not None:
+            raise ValueError('Ort oder Ereignis, nicht beides')
         if self.topic == 'spot' and self.lat is None:
             raise ValueError('Thema spot braucht einen Ort')
         return self

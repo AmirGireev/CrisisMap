@@ -110,6 +110,17 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
   return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));
 }
 
+export const AI_STORAGE_KEY = 'crismap-ai';
+export type AiEvent = { id: string; label: string; lng: number; lat: number };
+
+export function aiEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(AI_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
 export const MAX_TEST_FIRES = 5;
 export type TestFire = { id: string; lon: number; lat: number; at: string };
 

@@ -216,3 +216,21 @@ a {
   color: #ced4da;
   font-size: 12px;
 }
+
+.cm-pop-action {
+  width: 100%;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f3f5;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cm-pop-action:hover {
+  background: rgba(255, 255, 255, 0.2);
+}

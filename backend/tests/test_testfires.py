@@ -129,9 +129,7 @@ def test_assistent_kennt_testbrand_und_sagt_es(natura, tmp_db, monkeypatch):
     f = summary.build_facts('fires', extra=extra((LAT, LON)))
     assert f['test_fires']['count'] == 1
     w = f['wildfires']
-    assert w['showing'] == 'now' and w['fire_clusters'] == 1
-    fire = w['fires'][0]
-    assert fire['is_test_fire'] is True and fire['first_detected_hours_ago'] is None and fire['still_detected_recently'] is True
+    assert w['showing'] == 'now' and w['fires_burning_now'] == 1
     assert 'is_test_fire' not in json.dumps(summary.build_facts('fires'))
     assert 'test_fires' not in summary.build_facts('fires')
 
@@ -140,8 +138,8 @@ def test_assistent_echter_und_testbrand_getrennt(natura, tmp_db, monkeypatch):
     from app.report import summary
     monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
     tmp_db.upsert([make_event('f', 'fire', 38.0, -8.5, 5)])
-    fires = summary.build_facts('fires', extra=extra((LAT, LON)))['wildfires']['fires']
-    assert sum(1 for f in fires if f.get('is_test_fire')) == 1 and len(fires) == 2
+    w = summary.build_facts('fires', extra=extra((LAT, LON)))['wildfires']
+    assert w['fires_burning_now'] == 2
 
 
 def test_assistent_schutzgebiet_und_dorf_mit_testbrand(natura, tmp_db, monkeypatch):
@@ -152,10 +150,8 @@ def test_assistent_schutzgebiet_und_dorf_mit_testbrand(natura, tmp_db, monkeypat
     monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
     monkeypatch.setattr(places, 'check_places', fake_places([]))
     ex = extra((LAT, LON))
-    areas = summary.build_facts('protected', extra=ex)['protected_areas']
-    assert areas['may_be_reached_total'] >= 1 and areas['areas'][0]['may_be_reached_by_test_fire'] is True
-    v = summary.build_facts('villages', extra=ex)['villages']
-    assert v['state'] == 'ok' and v['checked_total'] == 1
+    w = summary.build_facts('fires', extra=ex)['wildfires']
+    assert w['protected_areas_that_may_be_reached'] >= 1 and w['villages_check'] == 'ok'
 
 
 def test_assistent_ort_nahe_testbrand(natura, tmp_db, monkeypatch):
@@ -182,6 +178,6 @@ def test_assistent_antwort_enthaelt_testbrand_hinweis(natura, tmp_db, monkeypatc
     summary._cache.clear()
     r = TestClient(app).post('/summary', json={'topic': 'fires', 'points': [{'lat': LAT, 'lon': LON}]}).json()
     assert r['source'] == 'ai' and 'test fire' in r['text']
-    assert '"is_test_fire": true' in seen['contents'] and 'simulated test fire' in seen['system']
+    assert '"test_fires"' in seen['contents'] and 'simulated test fire' in seen['system']
     assert r['focus']
     assert TestClient(app).post('/summary', json={'topic': 'fires', 'points': [{'lat': LAT, 'lon': LON}] * 6}).status_code == 422

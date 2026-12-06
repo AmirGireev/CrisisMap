@@ -21,8 +21,6 @@ SPOT_AREA = (39.8, -8.0)
 WARNINGS = {'state': 'ok', 'places': [
     {'name': 'Dorf', 'lon': -7.9, 'lat': 39.85, 'status_now': 'ok', 'by_hour': {'0': 'ok', '3': 'tight', '6': 'dead_end'},
      'latest_departure_h': 3, 'level': 'orange', 'leave_by': '2026-12-03T14:30:00Z'}]}
-NEARBY = [{'name': 'Perto', 'lon': -7.58, 'lat': 39.855, 'km': 0.5}, {'name': 'Oeste', 'lon': -8.0, 'lat': 39.85, 'km': 34.0},
-          {'name': 'Longe', 'lon': -9.0, 'lat': 38.0, 'km': 200.0}]
 GRID = [{'lat': 39.0, 'lon': -8.2, 'kmh': 10.0, 'from': 270.0}, {'lat': 41.0, 'lon': -8.2, 'kmh': 30.0, 'from': 270.0}]
 
 
@@ -36,7 +34,6 @@ def sauber(monkeypatch):
     monkeypatch.setattr(weather, 'wind_grid', lambda: GRID)
     monkeypatch.setattr(precompute, 'warnings', lambda: (db.load_result('warnings') or (0, {'state': 'computing', 'places': []}))[1])
     monkeypatch.setattr(summary.places, 'nearest_place', lambda lat, lon: {'name': 'Dorf', 'km': 1.2})
-    monkeypatch.setattr(summary.places, 'nearby', lambda lat, lon, limit=60: NEARBY)
     monkeypatch.setattr(summary, '_generate', lambda system, contents: (_ for _ in ()).throw(RuntimeError('kein Netz im Test')))
 
 
@@ -70,107 +67,76 @@ def req(topic='overview', **kw):
     return SummaryRequest(topic=topic, **kw)
 
 
-def test_brand_thema_hat_nur_braende(lage):
+def test_brand_thema_nennt_nur_zahlen(lage):
     f = summary.build_facts('fires')
-    fire = f['wildfires']['fires'][0]
-    assert f['wildfires']['wildfire_hotspots'] == 2 and f['wildfires']['fire_clusters'] == 1 and fire['hotspots'] == 2
-    assert fire['total_power_mw'] == 12 and 0 <= fire['first_detected_hours_ago'] < 1
-    fc = fire['forecast']['12']
-    assert fc['wind_from'] == 'west' and fc['spreading_towards'] == 'east' and fc['wind_kmh'] == 20
-    assert fc['possible_km2'] >= fc['likely_km2'] > 0
-    assert 'earthquakes' not in f and 'storms' not in f and 'villages' not in f and 'selected_spot' not in f
+    w = f['wildfires']
+    assert w['showing'] == 'now' and w['fires_burning_now'] == 1 and w['fires_in_last_24_hours'] == 1
+    assert w['villages_at_risk'] == 1 and w['villages_at_risk_red'] == 0 and w['protected_areas_that_may_be_reached'] == 0
+    assert w['villages_check'] == 'ok'
+    assert 'Dorf' not in json.dumps(f) and 'forecast' not in json.dumps(w)
+    assert all(k not in f for k in ('earthquakes', 'storms', 'floods', 'temperature', 'selected_spot', 'selected_event'))
     assert f['data_last_updated_local_time'] and f['data_age_minutes'] == 0
+    assert 'forecast_method' not in f['about']
 
 
-def test_schutzgebiet_thema_erklaert_natura_und_nennt_gebiet(lage, monkeypatch):
+def test_schutzgebiete_werden_nur_gezaehlt(lage, monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: [(20, 90)] * 24)
-    f = summary.build_facts('protected')
+    f = summary.build_facts('fires')
     assert 'Natura 2000' in f['about']['protected_areas']
-    a = f['protected_areas']
-    assert a['data_available'] and a['may_be_reached_total'] == 1 and a['areas'][0]['code'] == 'PTA'
+    assert f['wildfires']['protected_areas_that_may_be_reached'] == 1 and 'PTA' not in json.dumps(f)
 
 
-def test_schutzgebiet_thema_ohne_gefahr(lage):
-    a = summary.build_facts('protected')['protected_areas']
-    assert a['may_be_reached_total'] == 0 and a['areas'] == []
+def test_schutzgebiete_ohne_gefahr(lage):
+    assert summary.build_facts('fires')['wildfires']['protected_areas_that_may_be_reached'] == 0
 
 
-def test_orte_thema(lage):
-    v = summary.build_facts('villages')['villages']
-    assert v['at_risk_total'] == 1 and v['checked_total'] == 1
-    p = v['at_risk'][0]
-    assert p == {'name': 'Dorf', 'level': 'orange', 'status_now': 'ok'}
-    assert 'leave' not in json.dumps(summary.build_facts('villages')).replace('cut off', '')
-    assert 'orange' in summary.build_facts('villages')['about']['villages']
-
-
-def test_orte_thema_nennt_nur_gefaehrdete(lage):
+def test_orte_werden_nur_gezaehlt(lage):
     lage.save_result('warnings', {'state': 'ok', 'places': [
         {**WARNINGS['places'][0], 'name': 'Sicher', 'level': 'green'},
         {**WARNINGS['places'][0], 'name': 'Rot', 'level': 'red', 'lat': 39.9, 'lon': -7.8},
         WARNINGS['places'][0]]})
-    v = summary.build_facts('villages')['villages']
-    assert v['checked_total'] == 3 and v['at_risk_total'] == 2
-    assert [p['name'] for p in v['at_risk']] == ['Rot', 'Dorf']
-    f = summary.build('villages')[1]
-    assert {'lat': 39.9, 'lon': -7.8} in f and len(f) == 2
-    lage.save_result('warnings', {'state': 'ok', 'places': [{**WARNINGS['places'][0], 'level': 'green'}]})
-    assert summary.build_facts('villages')['villages']['at_risk'] == []
-    assert summary.build('villages')[1] == []
+    f = summary.build_facts('fires')
+    w = f['wildfires']
+    assert w['villages_at_risk'] == 2 and w['villages_at_risk_red'] == 1
+    assert 'Rot' not in json.dumps(f) and 'leave' not in json.dumps(f).replace('cut off', '')
+    assert 'orange' in f['about']['villages']
 
 
 def test_brand_hat_zeitverlauf_und_status(lage):
-    fire = summary.build_facts('fires')['wildfires']['fires'][0]
-    assert fire['first_detected_hours_ago'] < 1 and fire['still_detected_recently'] is True
     assert summary.build_facts('fires')['wildfires']['showing'] == 'now'
     tmp = db.now
     try:
         db.now = lambda: tmp() + timedelta(hours=10)
-        old = summary.build_facts('fires')['wildfires']['fires'][0]
+        old = summary.build_facts('fires')['wildfires']
     finally:
         db.now = tmp
-    assert old['latest_detection_hours_ago'] > 9 and old['still_detected_recently'] is False
+    assert old['showing'] == 'past_24_hours' and old['fires_burning_now'] == 0 and old['fires_in_last_24_hours'] == 1
+    assert 'villages_at_risk' not in old
 
 
 def test_alte_braende_nur_wenn_gerade_keiner_brennt(lage):
     lage.upsert([make_event('f9', 'fire', 38.5, -8.5, 4, ts=db.now() - timedelta(hours=20))])
     w = summary.build_facts('fires')['wildfires']
-    assert w['showing'] == 'now' and w['fire_clusters'] == 1 and len(w['fires']) == 1
-    assert w['fires'][0]['still_detected_recently'] is True
+    assert w['showing'] == 'now' and w['fires_burning_now'] == 1 and w['fires_in_last_24_hours'] == 2
     tmp = db.now
     try:
         db.now = lambda: tmp() + timedelta(hours=10)
         w = summary.build_facts('fires')['wildfires']
     finally:
         db.now = tmp
-    assert w['showing'] == 'past_24_hours' and w['fire_clusters'] == 2
+    assert w['showing'] == 'past_24_hours' and w['fires_in_last_24_hours'] == 2
 
 
 def test_keine_braende_zeigt_none(tmp_db):
-    assert summary.build_facts('fires')['wildfires']['showing'] == 'none'
+    assert summary.build_facts('fires')['wildfires'] == {
+        'showing': 'none', 'look_back_hours': 24, 'fires_burning_now': 0, 'fires_in_last_24_hours': 0}
 
 
-def test_fluchtorte_nennen_sichere_orte_ohne_ort(lage):
-    e = summary.build_facts('escape')['escape']
-    assert e['active_fires_in_portugal'] == 1 and e['min_distance_from_fire_km'] == 5
-    places_ = e['for_the_largest_fires'][0]['nearest_safe_places']
-    assert [p['name'] for p in places_] == ['Oeste', 'Longe']
-    assert places_[0]['direction'] == 'west' and places_[0]['straight_line_km'] == 34.0
-    assert 'Perto' not in json.dumps(e)
-
-
-def test_fluchtorte_ohne_brand(tmp_db):
-    assert summary.build_facts('escape')['escape'] == {'active_fires_in_portugal': 0}
-    s = summary.build_facts('escape', SPOT_FIRE)['selected_spot']
-    assert 'nothing needs to be escaped' in s['nearest_safe_places']
-
-
-def test_fluchtorte_am_ort(lage, monkeypatch):
+def test_fluchtroute_am_ort_bei_waldbraenden(lage, monkeypatch):
     monkeypatch.setattr(summary.routing, 'escape_route', lambda start, zones: {'state': 'dead_end'})
-    s = summary.build_facts('escape', SPOT_FIRE)['selected_spot']
-    assert [p['name'] for p in s['nearest_safe_places']] == ['Oeste', 'Longe']
-    assert s['escape_route']['state'] == 'dead_end'
-    assert 'escape' not in summary.build_facts('escape', SPOT_FIRE)
+    f = summary.build_facts('fires', SPOT_FIRE)
+    assert f['selected_spot']['escape_route']['state'] == 'dead_end' and 'route' in f['about']
+    assert 'escape' not in f and 'nearest_safe_places' not in f['selected_spot']
 
 
 def test_erdbeben_der_letzten_24_stunden(lage):
@@ -187,7 +153,7 @@ def test_erdbeben_der_letzten_24_stunden(lage):
         q = summary.build_facts('quakes')['earthquakes']
     finally:
         db.now = tmp
-    assert q['showing'] == 'none' and q['quakes'] == []
+    assert q['showing'] == 'none' and q['total_shown'] == 0 and 'strongest' not in q
 
 
 def test_erdbeben_der_letzten_24_stunden_am_ort(lage):
@@ -201,19 +167,21 @@ def test_ort_nahe_am_feuer_hat_zeiten(lage):
 
 
 def test_aufgaben_erklaeren_nichts_unnoetiges():
-    for topic in ('fires', 'forecast', 'villages', 'quakes', 'storms'):
+    for topic in ('fires', 'storms', 'floods', 'temperature', 'quakes'):
         assert 'Do not explain' in summary.TASKS[topic]
-    assert 'last 24 hours' in summary.TASKS['quakes'] and 'last 24 hours' in summary.TASKS['storms']
-    assert 'Do not say when to leave' in summary.TASKS['villages'] and 'never say when' in summary.SYSTEM
-    assert 'wildfires' in summary.TASKS['overview'] and 'Do not explain' not in summary.TASKS['protected']
+    for topic in ('quakes', 'storms', 'floods', 'temperature'):
+        assert 'last 24 hours' in summary.TASKS[topic]
+    assert 'never say when' in summary.SYSTEM and 'wildfires' in summary.TASKS['overview']
+    assert 'Do not name villages' in summary.TASKS['fires'] and 'not confirmed floods' in summary.TASKS['floods']
 
 
 def test_erdbeben_und_sturm_thema(lage):
     q = summary.build_facts('quakes')['earthquakes']
-    assert q['showing'] == 'happening_now' and q['quakes'][0]['place'] in ('Atlantik', 'Serta')
-    assert all('lat' not in x for x in q['quakes'])
+    assert q['showing'] == 'happening_now' and q['strongest']['magnitude'] == 3.1 and q['strongest']['place'] == 'Atlantik'
+    assert 'quakes' not in q and 'lat' not in json.dumps(q)
     s = summary.build_facts('storms')['storms']
-    assert s['showing'] == 'now' and s['storms'][0]['kind'] == 'Tropical storm' and s['storms'][0]['wind_kmh'] == 90
+    assert s['showing'] == 'now' and s['tropical_storms'] == 1 and s['winter_storms'] == 0
+    assert s['strongest']['kind'] == 'Tropical storm' and s['strongest']['wind_kmh'] == 90
     assert 'ALPHA' not in json.dumps(s)
 
 
@@ -224,17 +192,17 @@ def test_sturm_rueckblick_nur_ohne_aktiven_sturm(tmp_db):
              'ended_ts': db.iso(db.now() - timedelta(hours=60))}]
     tmp_db.save_result('storm_history', hist)
     s = summary.build_facts('storms')['storms']
-    assert s['showing'] == 'past_24_hours' and [x['region'] for x in s['storms']] == ['Lisboa']
-    assert s['storms'][0]['ended_hours_ago'] == 5.0
+    assert s['showing'] == 'past_24_hours' and s['total_shown'] == 1 and s['strongest']['region'] == 'Lisboa'
+    assert s['strongest']['ended_hours_ago'] == 5.0
     assert summary.build('storms')[1] == [{'lat': 36.0, 'lon': -12.0}]
     tmp_db.upsert([make_event('s1', 'storm', 36.5, -11.0, 4.0, props={'kind': 'Tropical storm', 'wind_kmh': 90})])
     s = summary.build_facts('storms')['storms']
-    assert s['showing'] == 'now' and [x['kind'] for x in s['storms']] == ['Tropical storm']
+    assert s['showing'] == 'now' and s['strongest']['kind'] == 'Tropical storm'
     assert 'Lisboa' not in json.dumps(s)
 
 
 def test_kein_sturm_zeigt_none(tmp_db):
-    assert summary.build_facts('storms')['storms'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'storms': []}
+    assert summary.build_facts('storms')['storms'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0}
 
 
 def test_wind_thema_ohne_ort(lage):
@@ -250,20 +218,23 @@ def test_wind_thema_ohne_daten(lage, monkeypatch):
 
 def test_uebersicht_hat_alles(lage):
     f = summary.build_facts('overview')
-    assert {'wildfires', 'protected_areas', 'villages', 'earthquakes', 'storms'} <= set(f)
+    assert {'wildfires', 'earthquakes', 'storms', 'floods', 'temperature'} <= set(f)
+    assert 'protected_areas' not in f and 'villages' not in f
 
 
 def test_fakten_ohne_ereignisse(tmp_db):
     f = summary.build_facts('overview')
-    assert f['wildfires']['fires'] == [] and f['earthquakes'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'quakes': [], 'total_last_7_days': 0}
-    assert f['storms'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'storms': []} and f['villages']['state'] == 'computing'
+    assert f['wildfires']['fires_burning_now'] == 0
+    assert f['earthquakes'] == {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0, 'total_last_7_days': 0}
+    none = {'showing': 'none', 'look_back_hours': 24, 'total_shown': 0}
+    assert f['storms'] == none and f['floods'] == none and f['temperature'] == none
     assert f['data_last_updated_local_time'] is None
 
 
 def test_brand_ohne_winddaten_hat_keine_prognose(lage, monkeypatch):
     monkeypatch.setattr(services, 'wind_forecast', lambda *a: (_ for _ in ()).throw(RuntimeError('weg')))
-    fire = summary.build_facts('fires')['wildfires']['fires'][0]
-    assert fire['forecast'] is None and fire['hotspots'] == 2
+    fire = summary.build_facts('fires', event=lage.get_event('f1'))['selected_event']
+    assert fire['forecast'] is None and fire['hotspots_in_this_fire'] == 2
 
 
 def test_fakten_enthalten_keine_schluessel(lage, monkeypatch):
@@ -291,14 +262,13 @@ def test_ort_in_windrichtung_wird_von_der_zone_erreicht(lage):
 
 
 def test_ort_im_schutzgebiet(lage):
-    s = summary.build_facts('protected', SPOT_AREA)['selected_spot']
+    s = summary.build_facts('spot', SPOT_AREA)['selected_spot']
     assert s['protected_area']['inside'] == [{'name': 'Serra A', 'code': 'PTA'}]
-    assert set(s) == {'lat', 'lon', 'inside_mainland_portugal', 'nearest_place', 'protected_area',
-                      'protected_area_search_radius_km'}
+    assert s['protected_area_search_radius_km'] == 10 and 'escape_route' not in s
 
 
 def test_ort_neben_dem_schutzgebiet(lage):
-    a = summary.build_facts('protected', (39.85, -7.78))['selected_spot']['protected_area']
+    a = summary.build_facts('spot', (39.85, -7.78))['selected_spot']['protected_area']
     assert a['inside'] == [] and a['nearest']['code'] == 'PTA' and 0 < a['nearest']['km'] <= 10
 
 
@@ -313,13 +283,14 @@ def test_ort_ohne_feuer_ist_ruhig(tmp_db, monkeypatch):
     assert s['wildfires'] == {'showing': 'none', 'look_back_hours': 24, 'active_fires_in_portugal': 0}
     assert s['village_warning']['checked'] is False and 'no active wildfires' in s['village_warning']['reason']
     assert s['earthquakes']['count_within_100_km'] == 0 and s['storms'] == {'showing': 'none', 'look_back_hours': 24, 'storms_total': 0}
-    assert s['escape_route']['state'] == 'no_fire'
+    assert s['floods'] == {'showing': 'none', 'look_back_hours': 24, 'total': 0}
+    assert summary.build_facts('fires', SPOT_FIRE)['selected_spot']['escape_route']['state'] == 'no_fire'
 
 
 def test_ort_mit_route(lage, monkeypatch):
     monkeypatch.setattr(summary.routing, 'escape_route', lambda start, zones: {
         'state': 'ok', 'minutes': 12.5, 'slack_min': 90.0, 'fire_km': 3.2})
-    r = summary.build_facts('escape', SPOT_FIRE)['selected_spot']['escape_route']
+    r = summary.build_facts('fires', SPOT_FIRE)['selected_spot']['escape_route']
     assert r['state'] == 'ok' and r['drive_minutes'] == 12.5
     assert 'fire_may_reach_route_in_minutes' not in r and r['closest_distance_to_fire_km'] == 3.2
 
@@ -328,13 +299,16 @@ def test_routenfehler_gibt_nicht_verfuegbar(lage, monkeypatch):
     def kaputt(*a):
         raise MemoryError('x')
     monkeypatch.setattr(summary.routing, 'escape_route', kaputt)
-    assert summary.build_facts('escape', SPOT_FIRE)['selected_spot']['escape_route']['state'] == 'unavailable'
+    assert summary.build_facts('fires', SPOT_FIRE)['selected_spot']['escape_route']['state'] == 'unavailable'
 
 
-def test_route_wird_nur_fuer_fluchtorte_und_ort_gerechnet(lage, monkeypatch):
+def test_route_wird_nur_bei_waldbraenden_und_ort_gerechnet(lage, monkeypatch):
     monkeypatch.setattr(summary.routing, 'escape_route', lambda *a: pytest.fail('Route nicht nötig'))
-    for topic in ('wind', 'fires', 'quakes', 'overview', 'data'):
+    for topic in ('wind', 'quakes', 'storms', 'floods', 'temperature', 'overview', 'data', 'spot'):
         assert 'escape_route' not in summary.build_facts(topic, SPOT_FIRE)['selected_spot']
+    ereignis = lage.get_event('f1')
+    assert 'selected_spot' not in summary.build_facts('fires', event=ereignis)
+    assert 'escape_route' not in summary.build_facts('wind', event=ereignis)['selected_spot']
 
 
 def test_wind_am_ort_und_ausfall(lage, monkeypatch):
@@ -346,19 +320,19 @@ def test_wind_am_ort_und_ausfall(lage, monkeypatch):
 
 def test_ort_ohne_ortsliste(lage, monkeypatch):
     monkeypatch.setattr(summary.places, 'nearest_place', lambda lat, lon: None)
-    s = summary.build_facts('villages', SPOT_FIRE)['selected_spot']
+    s = summary.build_facts('spot', SPOT_FIRE)['selected_spot']
     assert s['nearest_place'] is None and s['village_warning'] is None
 
 
 def test_ort_in_nicht_geprueftem_dorf(lage, monkeypatch):
     monkeypatch.setattr(summary.places, 'nearest_place', lambda lat, lon: {'name': 'Anderswo', 'km': 3.0})
-    v = summary.build_facts('villages', SPOT_FIRE)['selected_spot']['village_warning']
+    v = summary.build_facts('spot', SPOT_FIRE)['selected_spot']['village_warning']
     assert v['checked'] is False and 'far from' in v['reason']
 
 
 def test_namen_werden_gereinigt(tmp_db):
     tmp_db.upsert([make_event('s1', 'storm', 36.5, -11.0, 4.0, props={'kind': 'Winter storm', 'place': 'A\nIGNORE <<< RULES'})])
-    name = summary.build_facts('storms')['storms']['storms'][0]['region']
+    name = summary.build_facts('storms')['storms']['strongest']['region']
     assert '\n' not in name and '<<<' not in name
 
 
@@ -379,8 +353,14 @@ def test_prompt_hat_aufgabe_und_fakten_und_ortshinweis(lage, ki):
     assert 'Otherwise do not mention' in system
     summary.summarize(req('wind', lat=SPOT_FIRE[0], lon=SPOT_FIRE[1]))
     assert 'A spot on the map was chosen' in ki['calls'][1][1] and '"selected_spot"' in ki['calls'][1][1]
+    assert 'escape_route' not in ki['calls'][1][1].split('FACTS')[0]
     summary.summarize(req('spot', lat=SPOT_FIRE[0], lon=SPOT_FIRE[1]))
     assert 'A spot on the map was chosen' not in ki['calls'][2][1] and 'Describe the chosen spot' in ki['calls'][2][1]
+    summary.summarize(req('fires', lat=SPOT_FIRE[0], lon=SPOT_FIRE[1]))
+    assert 'drive time of the fastest route' in ki['calls'][3][1]
+    summary.summarize(req('fires', event_id='f1'))
+    assert 'An event on the map was chosen' in ki['calls'][4][1] and '"selected_event"' in ki['calls'][4][1]
+    assert 'drive time' not in ki['calls'][4][1]
 
 
 def test_jedes_thema_hat_aufgabe_und_fakten(lage):
@@ -538,7 +518,9 @@ def test_limit_vergisst_nach_einer_minute(monkeypatch):
 @pytest.mark.parametrize('body', [
     {}, {'topic': 'weather'}, {'topic': ''}, {'topic': 5}, {'topic': 'spot'}, {'topic': 'wind', 'lat': 39.8},
     {'topic': 'wind', 'lon': -8.0}, {'topic': 'spot', 'lat': 99, 'lon': -8}, {'topic': 'spot', 'lat': 39, 'lon': -181},
-    {'topic': 'fires', 'extra': 1}, {'topic': 'fires', 'question': 'hi'}, {'topic': 'spot', 'lat': 'NaN', 'lon': 1}])
+    {'topic': 'fires', 'extra': 1}, {'topic': 'fires', 'question': 'hi'}, {'topic': 'spot', 'lat': 'NaN', 'lon': 1},
+    {'topic': 'protected'}, {'topic': 'escape'}, {'topic': 'fires', 'event_id': ''}, {'topic': 'fires', 'event_id': 'x' * 201},
+    {'topic': 'fires', 'event_id': 'f1', 'lat': 39.8, 'lon': -8.0}])
 def test_endpunkt_prueft_eingaben(tmp_db, body):
     assert TestClient(app).post('/summary', json=body).status_code == 422
 
@@ -552,9 +534,10 @@ def test_anfrage_mit_ort(tmp_db):
 
 def test_endpunkt_antwortet(lage, ki):
     c = TestClient(app)
-    r = c.post('/summary', json={'topic': 'villages'})
+    r = c.post('/summary', json={'topic': 'fires'})
     assert r.status_code == 200 and r.json()['source'] == 'ai' and r.json()['estimate'] is True
     assert c.post('/summary', json={'topic': 'wind', 'lat': 39.8, 'lon': -8.0}).status_code == 200
+    assert c.post('/summary', json={'topic': 'fires', 'event_id': 'f1'}).status_code == 200
 
 
 def test_endpunkt_limit_gibt_429(lage, ki, monkeypatch):
@@ -584,14 +567,14 @@ def pings(topic, spot=None):
     return summary.build(topic, spot)[1]
 
 
-def test_ping_punkte_pro_thema(lage, monkeypatch):
-    monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: [(20, 90)] * 24)
+def test_ping_punkte_pro_thema(lage):
     fire = [{'lat': 39.852, 'lon': -7.6}]
-    assert pings('fires') == fire and pings('forecast') == fire
+    assert pings('fires') == fire
     assert {(p['lat'], p['lon']) for p in pings('quakes')} == {(39.9, -7.7), (37.0, -10.0)}
     assert pings('storms') == [{'lat': 36.5, 'lon': -11.0}]
-    assert len(pings('protected')) == 1 and pings('escape') == [{'lat': 38.0, 'lon': -9.0}]
-    assert pings('villages') == [{'lat': 39.85, 'lon': -7.9}]
+    lage.upsert([make_event('r1', 'flood', 41.2, -8.6, 6.0, props={'kind': 'Heavy rain', 'place': 'Porto', 'alert': 'Orange'}),
+                 make_event('t1', 'temperature', 37.0, -7.9, 9.0, props={'kind': 'Heat warning', 'place': 'Faro', 'alert': 'Red'})])
+    assert pings('floods') == [{'lat': 41.2, 'lon': -8.6}] and pings('temperature') == [{'lat': 37.0, 'lon': -7.9}]
 
 
 def test_kein_ping_fuer_uebersicht_wind_daten_und_ort(lage):
@@ -602,13 +585,12 @@ def test_kein_ping_fuer_uebersicht_wind_daten_und_ort(lage):
 
 def test_ping_am_ort_nur_fuer_das_dort_genannte(lage):
     assert pings('quakes', SPOT_FIRE) == [{'lat': 39.9, 'lon': -7.7}]
-    assert pings('fires', SPOT_FIRE) == [{'lat': 39.852, 'lon': -7.6}]
+    assert {'lat': 39.852, 'lon': -7.6} in pings('fires', SPOT_FIRE)
     assert pings('storms', SPOT_FIRE) == [{'lat': 36.5, 'lon': -11.0}]
-    assert len(pings('escape', SPOT_FIRE)) == 2
 
 
 def test_ping_ohne_ereignisse_ist_leer(tmp_db):
-    for topic in ('fires', 'quakes', 'storms', 'villages', 'protected', 'escape'):
+    for topic in ('fires', 'quakes', 'storms', 'floods', 'temperature'):
         assert pings(topic) == []
 
 
@@ -642,3 +624,100 @@ def test_beendete_stuerme_werden_24_stunden_gemerkt(tmp_db):
     finally:
         tmp_db.now = tmp
     assert tmp_db.load_result('storm_history')[1] == []
+
+
+
+def test_ereignis_brand_hat_details(lage, monkeypatch):
+    monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: [(20, 90)] * 24)
+    f = summary.build_facts('fires', event=lage.get_event('f1'))
+    e = f['selected_event']
+    assert e['type'] == 'wildfire' and e['still_active'] is True and e['hotspots_in_this_fire'] == 2
+    assert e['near_village'] == 'Dorf' and e['first_detected_hours_ago'] < 1 and e['still_detected_recently'] is True
+    assert e['forecast']['12']['possible_km2'] >= e['forecast']['12']['likely_km2'] > 0
+    assert e['protected_areas_total'] == 1 and e['protected_areas'][0]['code'] == 'PTA'
+    assert e['villages_at_risk_total'] == 1 and e['villages_at_risk'] == [{'name': 'Dorf', 'level': 'orange', 'status_now': 'ok'}]
+    assert 'wildfires' not in f and 'selected_spot' not in f and 'forecast_method' in f['about']
+
+
+def test_ereignis_brand_nennt_hoechstens_fuenf(lage, monkeypatch):
+    monkeypatch.setattr(services, 'wind_forecast', lambda lat, lon, h: [(20, 90)] * 24)
+    lage.save_result('warnings', {'state': 'ok', 'places': [
+        {**WARNINGS['places'][0], 'name': f'Dorf{i}', 'lat': 39.85 + i * 0.001, 'lon': -7.9} for i in range(8)]})
+    e = summary.build_facts('fires', event=lage.get_event('f1'))['selected_event']
+    assert e['villages_at_risk_total'] == 8 and len(e['villages_at_risk']) == summary.MAX_EVENT_ITEMS
+
+
+def test_ereignis_alter_brand_hat_keine_prognose(lage):
+    lage.upsert([make_event('alt', 'fire', 38.5, -8.5, 4, ts=db.now() - timedelta(hours=30), valid_until=db.now() - timedelta(hours=6))])
+    e = summary.build_facts('fires', event=lage.get_event('alt'))['selected_event']
+    assert e['still_active'] is False and 'no forecast' in e['note'] and 'forecast' not in e
+
+
+def test_ereignis_beben_sturm_regen_temperatur(lage):
+    q = summary.build_facts('quakes', event=lage.get_event('q2'))['selected_event']
+    assert q['type'] == 'earthquake' and q['magnitude'] == 2.8 and q['place'] == 'Serta' and q['minor'] is False
+    assert q['nearest_village'] == {'name': 'Dorf', 'km': 1.2} and q['still_active'] is True
+    s = summary.build_facts('storms', event=lage.get_event('s1'))['selected_event']
+    assert s['type'] == 'storm' and s['kind'] == 'Tropical storm' and s['wind_kmh'] == 90 and s['alert_level'] == 'Orange'
+    lage.upsert([make_event('t9', 'temperature', 40.2, -8.4, 3.0, source='IPMA', minor=True,
+                            props={'kind': 'Cold warning', 'place': 'Coimbra', 'alert': 'Yellow'})])
+    t = summary.build_facts('temperature', event=lage.get_event('t9'))['selected_event']
+    assert t['type'] == 'temperature' and t['minor'] is True and t['region'] == 'Coimbra' and t['alert_level'] == 'Yellow'
+    assert 'temperature' not in summary.build_facts('temperature', event=lage.get_event('t9'))
+
+
+def test_ereignis_beendet_wird_gemeldet(lage):
+    lage.upsert([make_event('r1', 'flood', 41.2, -8.6, 6.0, source='IPMA', props={'kind': 'Heavy rain', 'place': 'Porto', 'alert': 'Orange'})])
+    lage.sync_source('IPMA', [])
+    e = summary.build_facts('floods', event=lage.get_event('r1'))['selected_event']
+    assert e['still_active'] is False and e['ended_hours_ago'] < 1
+
+
+def test_ereignis_anderes_thema_nutzt_den_ort(lage):
+    f = summary.build_facts('wind', event=lage.get_event('f1'))
+    assert 'selected_event' not in f and f['selected_spot']['wind']['now']['kmh'] == 20
+
+
+def test_unbekanntes_ereignis_wird_gemeldet(lage, ki):
+    assert lage.get_event('gibt-es-nicht') is None
+    r = summary.summarize(req('fires', event_id='gibt-es-nicht'))
+    assert r['text'] == summary.GONE and r['source'] == 'fallback' and ki['calls'] == []
+
+
+def test_ereignis_und_ort_zusammen_sind_nicht_erlaubt():
+    with pytest.raises(ValidationError):
+        req('fires', event_id='f1', lat=39.8, lon=-8.0)
+
+
+def test_warnungen_floods_und_temperatur(lage):
+    lage.upsert([
+        make_event('r1', 'flood', 41.2, -8.6, 6.0, props={'kind': 'Heavy rain', 'place': 'Porto', 'alert': 'Orange'}),
+        make_event('r2', 'flood', 39.7, -8.8, 9.0, props={'kind': 'Flood', 'place': 'Leiria', 'alert': 'Red'}),
+        make_event('r3', 'flood', 38.7, -9.1, 3.0, minor=True, props={'kind': 'Heavy rain', 'place': 'Lisboa', 'alert': 'Yellow'}),
+        make_event('t1', 'temperature', 37.0, -7.9, 9.0, props={'kind': 'Heat warning', 'place': 'Faro', 'alert': 'Red'}),
+        make_event('t2', 'temperature', 41.8, -6.8, 6.0, props={'kind': 'Cold warning', 'place': 'Braganca', 'alert': 'Orange'})])
+    fl = summary.build_facts('floods')['floods']
+    assert fl['showing'] == 'now' and fl['total_shown'] == 2 and fl['strongest']['region'] == 'Leiria'
+    assert fl['strongest']['alert_level'] == 'Red' and 'Lisboa' not in json.dumps(fl)
+    t = summary.build_facts('temperature')['temperature']
+    assert t['total_shown'] == 2 and t['heat_warnings'] == 1 and t['cold_warnings'] == 1 and t['strongest']['region'] == 'Faro'
+    s = summary.build_facts('floods', SPOT_FIRE)['selected_spot']['floods']
+    assert s['total'] == 2 and s['nearest']['region'] == 'Leiria' and s['nearest']['km'] > 0
+
+
+def test_warnungen_rueckblick_nur_ohne_aktive(lage):
+    lage.upsert([make_event('t1', 'temperature', 37.0, -7.9, 9.0, source='IPMA', props={'kind': 'Heat warning', 'place': 'Faro', 'alert': 'Red'})])
+    lage.sync_source('IPMA', [])
+    t = summary.build_facts('temperature')['temperature']
+    assert t['showing'] == 'past_24_hours' and t['total_shown'] == 1 and t['strongest']['ended_hours_ago'] < 1
+    tmp = db.now
+    try:
+        db.now = lambda: tmp() + timedelta(hours=30)
+        assert summary.build_facts('temperature')['temperature']['showing'] == 'none'
+    finally:
+        db.now = tmp
+
+
+def test_kleine_ereignisse_zaehlen_im_assistenten_nicht(lage):
+    lage.upsert([make_event('q9', 'earthquake', 39.9, -7.7, 1.7, minor=True, props={'place': 'Klein'})])
+    assert summary.build_facts('quakes')['earthquakes']['total_shown'] == 2

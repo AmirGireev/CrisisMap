@@ -98,6 +98,14 @@ def load_result(key):
     return datetime.fromisoformat(r['ts'].replace('Z', '+00:00')), json.loads(r['data'])
 
 
+def get_event(event_id):
+    init()
+    with closing(conn()) as c:
+        r = c.execute('SELECT *, COALESCE(ended_ts, valid_until) AS ended_at FROM events WHERE id=?',
+                      (event_id,)).fetchone()
+    return dict(r) if r else None
+
+
 def list_events(type=None, minor=False):
     init()
     q = 'SELECT * FROM events WHERE valid_until > ? AND ended_ts IS NULL'

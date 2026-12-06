@@ -8,7 +8,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  max-width: min(460px, calc(100vw - 400px));
+  max-width: min(720px, calc(100vw - 400px));
   pointer-events: none;
 }
 
@@ -70,6 +70,7 @@
 }
 
 .chip {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -82,6 +83,7 @@
 }
 
 .time {
+  white-space: nowrap;
   color: #8b949e;
 }
 
