@@ -227,7 +227,7 @@ def load_far():
 
 
 def shape_sea(sea):
-    # Nur das Meer, das am offenen Meer hängt (keine abgeschlossenen Teiche), und nur ein schmaler Rand um den offenen Teil
+    # Offenes Meer
     pieces = list(sea.geoms) if isinstance(sea, MultiPolygon) else [sea]
     sea = max(pieces, key=lambda p: p.area)
     opened = sea.buffer(-OPEN_RADIUS).buffer(OPEN_RADIUS)

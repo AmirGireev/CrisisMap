@@ -49,7 +49,6 @@ def test_ellipse_start_am_herd():
 
 
 def test_feuer_geht_auch_etwas_gegen_den_wind():
-    # Wind aus West: vorn (Osten) weit, hinten (Westen) kurz, aber nicht null
     x0, _, x1, _ = fs.ellipse(LAT, LON, 20, 270, 6).bounds
     vorn, hinten = x1 - LON, LON - x0
     assert hinten > 0.0005 and vorn > 3 * hinten

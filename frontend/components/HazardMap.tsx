@@ -1,4 +1,4 @@
-// Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten, Orts-Warnungen, Simulation und Lagebericht.
+// Live-Karte von Portugal mit Ereignissen, Prognose, Schutzgebieten, Fluchtrouten, Orts-Warnungen, Simulation und KI-Assistent.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,20 +14,20 @@ import { centroid, withExtras } from './zoneShapes';
 import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapStyle } from './mapTheme';
 import {
   API, DEFAULT_ON, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
-  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, stormInfo, fc, fullTime, groupEvents, leaveText, replayLabel, timeAgo,
-  uniqueAlerts,
+  SIM_SPEED, SIM_TURN, STALE_MIN, alertText, fc, fullTime, groupEvents, hasStormInfo, leaveText, placeName,
+  replayLabel, stormInfo, timeAgo, uniqueAlerts,
   type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
-import type { ProtectedAlert } from '../lib/hazardModel';
+import type { Focus, ProtectedAlert } from '../lib/hazardModel';
 
-// Nötig für Next.js: Worker-Datei explizit angeben
+// Worker-Datei
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
 
 type LngLat = { lng: number; lat: number };
-type FocusPoint = { lat: number; lon: number };
 type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
   props: unknown; near: unknown; ended_ts?: string };
+type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
 
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
 const RAW_SUFFIXES = ['raw', 'rawglow', 'rawpulse'];
@@ -46,6 +46,10 @@ function setSourceData(map: MapLibreMap, id: string, data: Parameters<GeoJSONSou
   (map.getSource(id) as GeoJSONSource).setData(data);
 }
 
+function pointFeature(lon: number, lat: number) {
+  return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lon, lat] } };
+}
+
 function setVisible(map: MapLibreMap, ids: string[], show: boolean) {
   for (const id of ids) map.setLayoutProperty(id, 'visibility', visibility(show));
 }
@@ -60,7 +64,6 @@ function alertSummary(alerts: ProtectedAlert[]): string {
   return alerts.length > 1 ? `${first} · ${alerts.length - 1} more` : first;
 }
 
-// Info-Fenster aus reinem Text, weil Namen aus externen Quellen stammen
 function showPopup(map: MapLibreMap, lngLat: LngLat, title: string, lines: string[]) {
   const box = document.createElement('div');
   const head = document.createElement('strong');
@@ -74,7 +77,7 @@ function showPopup(map: MapLibreMap, lngLat: LngLat, title: string, lines: strin
   new Popup({ maxWidth: '260px' }).setLngLat(lngLat).setDOMContent(box).addTo(map);
 }
 
-// Die Quellenangabe der Karte ist standardmäßig zugeklappt (nur der kleine i-Knopf)
+// Quellenangabe
 function collapseAttribution(map: MapLibreMap) {
   const box = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
   box?.removeAttribute('open');
@@ -88,7 +91,6 @@ function addCollapsedAttribution(map: MapLibreMap) {
   map.once('idle', () => collapseAttribution(map));
 }
 
-// Eigenschaften verschachtelter Werte kommen von der Karte als Text zurück
 function asObject(value: unknown): Record<string, unknown> {
   try {
     const v = typeof value === 'string' ? JSON.parse(value) : value;
@@ -111,9 +113,10 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
   const extra = asObject(p.props);
   const near = asObject(p.near);
-  const named = [extra.place, extra.name].find((x) => typeof x === 'string') as string | undefined;
-  const storm = p.type === 'storm' || p.type === 'flood' ? stormInfo(extra, lngLat.lat, lngLat.lng) : null;
-  const where = storm ? storm.where : typeof near.name === 'string' ? `Near ${near.name}` : (named ?? '');
+  const storm = hasStormInfo(p.type) ? stormInfo(extra, lngLat.lat, lngLat.lng) : null;
+  let where = placeName(extra) ?? '';
+  if (storm) where = storm.where;
+  else if (typeof near.name === 'string') where = `Near ${near.name}`;
 
   const box = document.createElement('div');
   box.className = 'cm-pop';
@@ -142,7 +145,6 @@ async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
     zoom: Math.min(zoom + 0.5, 12) });
 }
 
-// Die Kartenmitte bleibt in Portugal, und man kann nur so weit herauszoomen, dass Portugal das Fenster noch füllt
 function limitCamera(map: MapLibreMap) {
   map.on('move', () => {
     const c = map.getCenter();
@@ -159,7 +161,6 @@ function limitCamera(map: MapLibreMap) {
   map.on('resize', limitZoom);
 }
 
-// Alles außer Portugal wird in etwas dunklerem Wasserblau überdeckt, unter den Beschriftungen, die nur für Orte in Portugal gelten
 function addMask(map: MapLibreMap) {
   const layers = map.getStyle().layers;
   const firstSymbol = layers.findIndex((l) => l.type === 'symbol');
@@ -167,11 +168,11 @@ function addMask(map: MapLibreMap) {
   map.addSource('mask', { type: 'geojson', data: '/portugal-mask.geojson' });
   map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: {
     'fill-color': OUTSIDE_WATER, 'fill-opacity': 1 } }, firstId);
-  // Brücken und Gebäude gehören unter die Abdeckung, nur die Grenzlinien bleiben darüber
+  // Ebenen verschieben
   for (const l of layers.slice(firstSymbol)) {
     if (l.type !== 'symbol' && !/^boundary/.test(l.id)) map.moveLayer(l.id, 'mask');
   }
-  // Küstenlinie von Portugal (dunkel) und blasse Küsten der Nachbarländer, über der Abdeckung
+  // Küstenlinien
   map.addSource('coast', { type: 'geojson', data: '/portugal-coast.geojson' });
   const line = { 'line-cap': 'round', 'line-join': 'round' } as const;
   map.addLayer({ id: 'coast-far', type: 'line', source: 'coast', filter: ['==', ['get', 'own'], 0], layout: line,
@@ -191,7 +192,6 @@ function addMask(map: MapLibreMap) {
   }).catch(() => {});
 }
 
-// Schräge Streifen für Schutzgebiete, damit sie sich vom einfarbigen Wald abheben
 function addHatchImage(map: MapLibreMap) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
@@ -207,7 +207,6 @@ function addHatchImage(map: MapLibreMap) {
   map.addImage('protected-hatch', g.getImageData(0, 0, 32, 32), { pixelRatio: 2 });
 }
 
-// Kleiner weißer Pfeil, der entlang der Route in Fahrtrichtung zeigt
 function addArrowImage(map: MapLibreMap) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 28;
@@ -236,7 +235,6 @@ function addOverlayLayers(map: MapLibreMap) {
   map.addLayer({ id: 'protected-line', type: 'line', source: 'protected', layout: HIDDEN,
     paint: { 'line-color': PROTECTED_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 } });
 
-  // Prognose: helle mögliche Zone unten, darüber der Kern mit weichem Verlauf nach innen, dazu Umrisse je Zeitpunkt
   map.addSource('zones', { type: 'geojson', data: fc([]) });
   map.addSource('zone-outlines', { type: 'geojson', data: fc([]) });
   for (const [id, color, opacity] of [['zones-possible', '#fa5252', 0.16], ['zones-core', '#e03131', 0.24],
@@ -251,7 +249,6 @@ function addOverlayLayers(map: MapLibreMap) {
       'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-letter-spacing': 0.04 } as never,
     paint: { 'text-color': '#b02a52', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
 
-  // Simulation: neue Zonen gefüllt, die bisherige Prognose nur als gestrichelter Umriss
   map.addSource('sim-zones', { type: 'geojson', data: fc([]) });
   map.addSource('sim-old', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'sim-possible', type: 'fill', source: 'sim-zones', layout: HIDDEN,
@@ -292,7 +289,7 @@ function addOverlayLayers(map: MapLibreMap) {
         'orange', PLACE_COLOR.orange, 'green', PLACE_COLOR.green, PLACE_COLOR.unknown] } });
 }
 
-// Eine Ereignis-Art zweimal: gruppiert (Quelle grp) und einzeln (Quelle raw)
+// Ereignis-Ebenen
 function addEventLayers(map: MapLibreMap, t: EventLayerType) {
   const grp = evId(t, 'grp');
   const raw = evId(t, 'raw');
@@ -300,7 +297,6 @@ function addEventLayers(map: MapLibreMap, t: EventLayerType) {
   map.addSource(raw, { type: 'geojson', data: fc([]) });
 
   const radius = ['interpolate', ['linear'], ['get', 'severity'], 0, 4, 10, 12];
-  // Je älter das Ereignis im Verhältnis zu seiner Haltbarkeit, desto blasser
   const fade = ['interpolate', ['linear'], ['coalesce', ['get', 'life'], 0], 0, 0.95, 1, 0.4];
   const pointPaint = {
     'circle-radius': radius, 'circle-color': t.color, 'circle-opacity': fade,
@@ -332,7 +328,7 @@ function addEventLayers(map: MapLibreMap, t: EventLayerType) {
   map.addLayer({ id: raw, type: 'circle', source: raw, layout: HIDDEN, paint: pointPaint });
 }
 
-// Beendete Ereignisse: gleiche Farbe wie die Art, nur als blasser Ring ohne Füllung, gruppiert oder einzeln wie die aktiven
+// Beendete Ereignisse
 const endedId = (t: EventLayerType, suffix: string) => `ended-${t.id}-${suffix}`;
 
 function addEndedLayers(map: MapLibreMap, t: EventLayerType) {
@@ -365,7 +361,7 @@ function addPingLayers(map: MapLibreMap) {
   }
 }
 
-// Zwei Ringe wachsen nacheinander um die genannten Orte und verblassen, nach einigen Sekunden ist Schluss
+// Ping-Ringe
 function startPing(map: MapLibreMap): () => void {
   const paint = (id: string, radius: number, fade: number) => {
     map.setPaintProperty(id, 'circle-radius', radius);
@@ -392,7 +388,6 @@ function startPing(map: MapLibreMap): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
-// Sanft pulsierende Ringe um frische Ereignisse (aus bei "reduzierte Bewegung"), liefert die Stopp-Funktion
 function startPulse(map: MapLibreMap): () => void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
   const ids = EVENT_TYPES.flatMap((t) => [evId(t, 'pulse'), evId(t, 'rawpulse')]);
@@ -412,7 +407,6 @@ function startPulse(map: MapLibreMap): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
-// Die Striche auf der Route laufen in Fahrtrichtung, solange es eine Route gibt (aus bei "reduzierte Bewegung")
 function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     map.setLayoutProperty('route-dash', 'visibility', 'none');
@@ -433,7 +427,6 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
-// Brände zeigen, beim Zeitregler nur die bis dahin erkannten
 function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
   const t = EVENT_TYPES[0];
   const shown = hoursAgo > 0 ? feats.filter((f) => f.properties.ageH >= hoursAgo) : feats;
@@ -441,7 +434,17 @@ function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
   setSourceData(map, evId(t, 'raw'), fc(shown));
 }
 
-// Ereignisse laden, Alter (life, 0 bis 1) ergänzen, Anzahl je Art und die Liste für das Panel zurückgeben
+function toItem(f: RawEvent, ended: boolean): EventItem {
+  const p = f.properties;
+  const [lon, lat] = f.geometry.coordinates;
+  const props = (p.props ?? {}) as Record<string, unknown>;
+  const storm = hasStormInfo(p.type) ? stormInfo(props, lat, lon) : null;
+  return { id: String(p.id), type: String(p.type), lon, lat, severity: Number(p.severity), ts: String(p.ts),
+    valid_until: String(p.valid_until), near: (p.near ?? null) as EventItem['near'],
+    place: storm ? storm.title : (placeName(props) ?? ''), detail: storm?.strength,
+    ended: ended ? String(p.ended_ts) : undefined };
+}
+
 async function loadEvents(map: MapLibreMap, replayAgo: number):
   Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
   const res = await fetch(`${API}/events`);
@@ -459,12 +462,7 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
       const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
       f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
       f.properties.ageH = (nowMs - a) / 3_600_000;
-      const p = f.properties;
-      const storm = t.id === 'storm' || t.id === 'flood' ? stormInfo(p.props ?? {}, f.geometry.coordinates[1], f.geometry.coordinates[0]) : null;
-      items.push({ id: p.id, type: p.type, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-        severity: Number(p.severity), ts: p.ts, valid_until: p.valid_until, near: p.near ?? null,
-        place: storm ? storm.title : [p.props?.place, p.props?.name].find((x) => typeof x === 'string') ?? '',
-        detail: storm?.strength });
+      items.push(toItem(f, false));
     }
     if (t === EVENT_TYPES[0]) {
       fires = feats;
@@ -477,9 +475,8 @@ async function loadEvents(map: MapLibreMap, replayAgo: number):
   return { counts, items, fires, ended };
 }
 
-// Beendete Ereignisse der letzten 48 Stunden: als blasse Ringe zeichnen, ein Ausfall ist nicht schlimm
 async function loadEnded(map: MapLibreMap): Promise<EventItem[]> {
-  let feats: { geometry: { coordinates: number[] }; properties: Record<string, never> }[] = [];
+  let feats: RawEvent[] = [];
   try {
     const res = await fetch(`${API}/events/ended`);
     if (res.ok) feats = (await res.json()).features;
@@ -487,19 +484,11 @@ async function loadEnded(map: MapLibreMap): Promise<EventItem[]> {
     feats = [];
   }
   for (const t of EVENT_TYPES) {
-    const mine = feats.filter((f) => (f.properties as Record<string, unknown>).type === t.id);
-    setSourceData(map, endedId(t, 'grp'), fc(mine as never));
-    setSourceData(map, endedId(t, 'raw'), fc(mine as never));
+    const mine = feats.filter((f) => f.properties.type === t.id);
+    setSourceData(map, endedId(t, 'grp'), fc(mine));
+    setSourceData(map, endedId(t, 'raw'), fc(mine));
   }
-  return feats.map((f) => {
-    const p = f.properties as Record<string, unknown>;
-    const lon = f.geometry.coordinates[0], lat = f.geometry.coordinates[1];
-    const info = p.type === 'storm' || p.type === 'flood' ? stormInfo((p.props ?? {}) as Record<string, unknown>, lat, lon) : null;
-    return { id: String(p.id), type: String(p.type), lon, lat, severity: Number(p.severity), ts: String(p.ts),
-      valid_until: String(p.valid_until), near: (p.near ?? null) as EventItem['near'], ended: String(p.ended_ts),
-      place: info ? info.title : [(p.props as Record<string, unknown>)?.place, (p.props as Record<string, unknown>)?.name]
-        .find((x) => typeof x === 'string') as string ?? '', detail: info?.strength };
-  });
+  return feats.map((f) => toItem(f, true));
 }
 
 export default function HazardMap() {
@@ -535,10 +524,10 @@ export default function HazardMap() {
   const [simResult, setSimResult] = useState<SimResult | null>(null);
   const [summarySpot, setSummarySpot] = useState<LngLat | null>(null);
   const [summaryPicking, setSummaryPicking] = useState(false);
-  const [focusPoints, setFocusPoints] = useState<FocusPoint[]>([]);
+  const [focusPoints, setFocusPoints] = useState<Focus[]>([]);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const simActive = on.sim && simResult?.state === 'ok';
-  const set =(key: keyof Toggles, value: boolean) => {
+  const set = (key: keyof Toggles, value: boolean) => {
     setOn((s) => ({ ...s, [key]: value }));
     if (key === 'escape' && !value) setRoute(null);
     if (key === 'forecast' && !value) {
@@ -547,7 +536,6 @@ export default function HazardMap() {
       setSimResult(null);
     }
     if (key === 'sim') {
-      // Die Simulation braucht den Zeit-Regler der Prognose
       if (value) setOn((s) => ({ ...s, forecast: true }));
       setSimResult(null);
     }
@@ -566,6 +554,7 @@ export default function HazardMap() {
   const escapeToken = useRef(0);
   const [warnNote, setWarnNote] = useState('');
 
+  // Karte aufbauen
   useEffect(() => {
     let off = false;
     let stop: (() => void) | undefined;
@@ -590,14 +579,13 @@ export default function HazardMap() {
       let stopPulse = () => {};
       let stopFlow = () => {};
       limitCamera(map);
-      // Spätestens eine Sekunde nach dem Start wird die Karte sichtbar
-      const revealTimer = setTimeout(() => { if (alive) setRevealed(true); }, 1000);
+      const reveal = () => { if (alive) setRevealed(true); };
+      // Einblenden
+      const revealTimer = setTimeout(reveal, 1000);
 
       map.on('load', () => {
-        // Auf kleinen Bildschirmen startet das Panel eingeklappt
         if (window.matchMedia('(max-width: 720px)').matches) setOpen(false);
-        // Die Karte bleibt unsichtbar, bis die Abdeckung geladen ist, sonst sieht man kurz Spanien
-        const reveal = () => { if (alive) setRevealed(true); };
+        // Auf Abdeckung warten
         const waiting = new Set(['mask', 'coast']);
         const onData = (e: { sourceId?: string }) => {
           if (!e.sourceId || !waiting.has(e.sourceId) || !map.isSourceLoaded(e.sourceId)) return;
@@ -611,7 +599,7 @@ export default function HazardMap() {
         map.on('sourcedata', onData);
         addMask(map);
         addOverlayLayers(map);
-        // Live-Ereignisse zuletzt, damit sie ganz oben liegen
+        // Ebenen anlegen
         for (const t of EVENT_TYPES) addEndedLayers(map, t);
         for (const t of EVENT_TYPES) addEventLayers(map, t);
         addPingLayers(map);
@@ -646,8 +634,7 @@ export default function HazardMap() {
           if (!res.ok) throw new Error(String(res.status));
           const r = await res.json();
           if (!alive || token !== escapeToken.current) return;
-          const feats: object[] = [{ type: 'Feature', properties: {},
-            geometry: { type: 'Point', coordinates: [lng, lat] } }];
+          const feats: object[] = [pointFeature(lng, lat)];
           if (r.state === 'ok') {
             feats.push({ type: 'Feature', properties: {}, geometry: r.line });
             const end = r.line.coordinates[r.line.coordinates.length - 1];
@@ -660,7 +647,7 @@ export default function HazardMap() {
         }
       };
 
-      // Reihenfolge beim Klick: Gruppe, Ort, Fluchtroute, Ereignis, Schutzgebiet
+      // Klick auf Karte
       const clusterLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'cluster'), endedId(t, 'cluster')]);
       const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw'), endedId(t, 'point'), endedId(t, 'raw')]);
       map.on('click', async (e) => {
@@ -712,7 +699,7 @@ export default function HazardMap() {
     return () => { off = true; stop?.(); };
   }, []);
 
-  // Ereignisse ein- und ausblenden, gruppiert oder einzeln
+  // Ebenen ein/aus
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -735,7 +722,6 @@ export default function HazardMap() {
     setVisible(map, ['protected-fill', 'protected-line'], on.protectedAreas);
   }, [ready, on, simActive]);
 
-  // Zeitpunkt der Prognose
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -745,7 +731,7 @@ export default function HazardMap() {
     }
   }, [ready, hourIdx]);
 
-  // Prognose und automatische Schutzgebiets-Warnung, immer aktiv
+  // Prognose laden
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -787,7 +773,7 @@ export default function HazardMap() {
     return () => { alive = false; clearInterval(t); };
   }, [ready]);
 
-  // Wind über ganz Portugal, nur solange "Wind flow in all areas" an ist
+  // Wind-Raster laden
   useEffect(() => {
     if (!on.wind) return;
     let alive = true;
@@ -799,7 +785,6 @@ export default function HazardMap() {
     return () => { alive = false; clearInterval(t); };
   }, [on.wind]);
 
-  // Zeitregler: nur die bis dahin erkannten Brände zeigen, Abspielen läuft von früher bis jetzt
   useEffect(() => {
     const map = mapRef.current;
     if (map && ready) showFires(map, fireFeats.current, replayAgo);
@@ -817,29 +802,26 @@ export default function HazardMap() {
     return () => clearInterval(t);
   }, [replayPlaying]);
 
-  // Abspielen der Prognose: alle paar Sekunden zum nächsten Zeitpunkt
   useEffect(() => {
     if (!playing || !on.forecast) return;
     const t = setInterval(() => setHourIdx((i) => (i + 1) % HOURS.length), 1600);
     return () => clearInterval(t);
   }, [playing, on.forecast]);
 
-  // Gewählter Ort für den Assistenten: Markierung und Fadenkreuz beim Auswählen
+  // Assistent-Ort
   useEffect(() => {
     summaryPickRef.current = summaryPicking;
     const map = mapRef.current;
     if (!map || !ready) return;
     map.getCanvas().style.cursor = summaryPicking ? 'crosshair' : '';
-    setSourceData(map, 'summary-spot', fc(summarySpot ? [{ type: 'Feature', properties: {},
-      geometry: { type: 'Point', coordinates: [summarySpot.lng, summarySpot.lat] } }] : []));
+    setSourceData(map, 'summary-spot', fc(summarySpot ? [pointFeature(summarySpot.lng, summarySpot.lat)] : []));
   }, [ready, summarySpot, summaryPicking]);
 
-  // Vom Assistenten genannte Orte: Karte fährt dorthin und die Orte pingen
+  // Fokus-Ping
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    setSourceData(map, 'focus-ping', fc(focusPoints.map((p) => ({ type: 'Feature', properties: {},
-      geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))));
+    setSourceData(map, 'focus-ping', fc(focusPoints.map((p) => pointFeature(p.lon, p.lat))));
     if (!focusPoints.length) return;
     const box = map.getContainer();
     const dock = document.querySelector('[data-ai-dock]');
@@ -853,7 +835,6 @@ export default function HazardMap() {
     return startPing(map);
   }, [ready, focusPoints]);
 
-  // Fluchtroute: Klick-Modus und Aufräumen
   useEffect(() => {
     escapeRef.current = on.escape;
     escapeToken.current += 1;
@@ -861,7 +842,6 @@ export default function HazardMap() {
     if (!on.escape && map && ready) setSourceData(map, 'route', fc([]));
   }, [ready, on.escape]);
 
-  // Neue Zonen und alter Umriss der Simulation
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -869,8 +849,7 @@ export default function HazardMap() {
     setSourceData(map, 'sim-old', fc(simResult?.before.zones.features ?? []));
   }, [ready, simResult]);
 
-  // Simulation anfragen, erst 400 ms nachdem sich ein Regler zuletzt bewegt hat, ältere Anfragen werden abgebrochen.
-  // Erst kommen die Zonen sofort (quick), danach Orte und Bericht.
+  // Simulation anfragen
   const fireCount = counts.fire ?? 0;
   useEffect(() => {
     if (!on.sim) return;
@@ -901,9 +880,8 @@ export default function HazardMap() {
     setSimTurn(turn);
   };
 
-  // Orts-Warnungen laden, solange sie eingeschaltet sind, und neu, wenn sich die Brände ändern.
-  // Läuft eine Simulation, zeigt die Karte deren Orte.
   const simWarn = simActive ? simResult.after.warnings : null;
+  // Orts-Warnungen laden
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -949,7 +927,7 @@ export default function HazardMap() {
     return () => { alive = false; clearTimeout(t); };
   }, [ready, on.warn, fireCount, simWarn]);
 
-  // Schutzgebiete laden, sobald die Ebene an ist
+  // Schutzgebiete laden
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !on.protectedAreas) return;
@@ -960,7 +938,6 @@ export default function HazardMap() {
     return () => { alive = false; };
   }, [ready, on.protectedAreas]);
 
-  // Warnung: eine mögliche Feuerzone kann ein Schutzgebiet erreichen
   const alerts = uniqueAlerts(protectedInfo?.available ? protectedInfo.alerts : []);
   const stale = lastCheck !== null && now - Date.parse(lastCheck) > STALE_MIN * 60_000;
   const windNow = zoneWind.find((z) => z.hours === HOURS[hourIdx]) ?? null;

@@ -28,7 +28,6 @@ def patch_get(monkeypatch, module, resp):
 
 @pytest.fixture
 def uhr(monkeypatch):
-    # Künstliche Uhrzeit, die Tests weiterstellen können
     t = {'now': NOW}
     monkeypatch.setattr(db, 'now', lambda: t['now'])
     return t
@@ -90,7 +89,7 @@ def test_firms_nur_portugal_mit_haltbarkeit(monkeypatch):
     assert e.type == 'fire' and e.severity == 12.5 and e.source == 'NASA FIRMS'
     assert e.ts == datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)
     assert e.valid_until - e.ts == timedelta(hours=48)
-    assert out[1].ts == datetime(2026, 12, 1, 1, 42, tzinfo=timezone.utc)  # 142 wird 0142
+    assert out[1].ts == datetime(2026, 12, 1, 1, 42, tzinfo=timezone.utc)
     assert out[1].props == {'confidence': 'h'}
 
 
@@ -236,7 +235,7 @@ def test_quelle_sync_entfernt_nur_verschwundene_derselben_quelle(tmp_db, uhr):
                    make_event('f1', 'fire', ts=NOW, valid_until=NOW + timedelta(hours=48), source='NASA FIRMS')])
     assert tmp_db.sync_source('GDACS', ['s1']) == 1
     assert {e['id'] for e in tmp_db.list_events()} == {'s1', 'f1'}
-    assert tmp_db.sync_source('GDACS', []) == 1  # GDACS führt nichts mehr aktiv
+    assert tmp_db.sync_source('GDACS', []) == 1
     assert {e['id'] for e in tmp_db.list_events()} == {'f1'}
 
 
@@ -253,7 +252,7 @@ def test_alte_tabelle_wird_umgestellt(tmp_path, monkeypatch):
     assert row['id'] == 'neu' and row['props'] == '{"a": 1}' and row['source'] == 'test'
     assert row['valid_until'].endswith('Z') and row['ts'].endswith('Z')
     assert TestClient(app).get('/events').json()['features'][0]['properties']['props'] == {'a': 1}
-    db.init()  # zweimal ist unproblematisch
+    db.init()
 
 
 def test_kaputte_zeilen_werden_beim_start_entfernt(tmp_db):

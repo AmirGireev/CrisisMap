@@ -35,7 +35,6 @@ def test_rest_verdeckt(name, lat, lon):
 
 
 def test_datei_im_frontend_aktuell():
-    # Wurde nach einer Gebietsänderung vergessen, make_mask neu auszuführen?
     assert FILE.is_file(), 'Datei fehlt: py -m app.make_mask ausführen'
     assert json.loads(FILE.read_text(encoding='utf-8')) == make_mask.build()
 

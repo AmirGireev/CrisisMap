@@ -13,11 +13,11 @@ from app import db
 from app.routing import graph
 
 PLACES_FILE = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'places.json')
-PLACE_CUTOFF = 2 * 3600  # Orte: weiter als 2 Stunden bis in Sicherheit zählt als abgeschnitten
-DEPARTURES = (0, 3, 6)  # Abfahrt jetzt, in 3 und in 6 Stunden
-MAX_PLACES = 30  # Rechenzeit: nur die Orte, die der Zone am nächsten liegen
-MAX_TILES = 60  # bei vielen Bränden nur die größten Bereiche prüfen
-TIGHT_MIN = 30  # weniger Puffer als das heißt "knapp"
+PLACE_CUTOFF = 2 * 3600
+DEPARTURES = (0, 3, 6)
+MAX_PLACES = 30
+MAX_TILES = 60
+TIGHT_MIN = 30
 _check_lock = threading.Lock()
 
 
@@ -41,7 +41,6 @@ def _coords(mtime):
 
 
 def nearest_place(lat, lon):
-    # Der nächste Ort mit Abstand in km, damit ein Ereignis einen Namen bekommt
     try:
         xy, names = _coords(os.path.getmtime(PLACES_FILE))
     except (OSError, ValueError):
@@ -54,7 +53,6 @@ def nearest_place(lat, lon):
 
 
 def nearby(lat, lon, limit=60):
-    # Die nächsten Orte zuerst, mit Abstand in km (Luftlinie)
     try:
         xy, names = _coords(os.path.getmtime(PLACES_FILE))
     except (OSError, ValueError):
@@ -67,7 +65,6 @@ def nearby(lat, lon, limit=60):
 
 
 def get_places():
-    # Die Datei wird vom Skript prepare_roads gemacht, die App liest sie nur
     try:
         return _read(os.path.getmtime(PLACES_FILE))
     except (OSError, ValueError):
@@ -86,7 +83,7 @@ def status(r):
 
 
 def level(status_now, latest):
-    # Rot: schon abgeschnitten oder weniger als 3 Std. Zeit. Orange: knapp oder bald. Grün: offen.
+    # Stufe bestimmen
     if status_now == 'unknown':
         return 'unknown'
     if status_now == 'dead_end' or latest is None or latest < 3:
@@ -101,7 +98,6 @@ def _key(p):
 
 
 def _sections(danger):
-    # Jeder Brandbereich hat seinen eigenen Ausschnitt, insgesamt höchstens MAX_TILES
     sections, total = [], 0
     for part in sorted(graph.parts_of(danger), key=lambda p: -p.area):
         tiles = graph.tiles_for(part.bounds)
@@ -113,7 +109,7 @@ def _sections(danger):
 
 
 def _nearest(sections, first, all_places):
-    # Nur Orte bis ca. 10 km um die Zone, die nächsten zuerst, jeder Ort nur einmal
+    # Orte auswählen
     cand = []
     for i, (part, _) in enumerate(sections):
         near = part.buffer(0.1)
@@ -133,7 +129,6 @@ def _nearest(sections, first, all_places):
 
 
 def _rate(p, by_h, now):
-    # Fasst die Bewertung je Abfahrtszeit h zusammen, als wäre "jetzt" = h
     ok_hours = [h for h, st in by_h.items() if st == 'ok']
     latest = max(ok_hours) if ok_hours else None
     now_status = by_h[min(by_h)]
@@ -151,7 +146,7 @@ def check_places(zones, now=None, max_places=None):
     chosen = _nearest(sections, zones[min(zones)], get_places())[:max_places or MAX_PLACES]
     now = now or db.now()
     results = {}
-    # Nur eine Prüfung gleichzeitig (Speicher). Pro Ausschnitt und Abfahrtszeit gelten für alle Orte dieselben Zonen
+    # Prüf-Sperre
     with _check_lock, graph.zone_cache():
         for i, (_, tiles) in enumerate(sections):
             mine = [p for p, j in chosen if j == i]

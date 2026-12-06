@@ -27,7 +27,7 @@ class Event(Strict):
     @field_validator('ts', 'valid_until')
     @classmethod
     def _utc(cls, v):
-        # Zeiten ohne Zeitzone sind mehrdeutig, darum nur mit Zeitzone, intern UTC
+        # Zeitzone prüfen
         if v.tzinfo is None:
             raise ValueError('Zeit braucht eine Zeitzone (UTC)')
         return v.astimezone(timezone.utc)

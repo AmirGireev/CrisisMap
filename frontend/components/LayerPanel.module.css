@@ -416,14 +416,6 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-.simResult {
-  margin: 4px 0 6px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 12.5px;
-}
-
 .wind {
   display: flex;
   align-items: center;

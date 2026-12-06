@@ -47,7 +47,7 @@ a {
   text-decoration: none;
 }
 
-/* Info-Fenster der Karte: helle Schrift auf dunklem Glas */
+/* Info-Fenster */
 .maplibregl-popup .maplibregl-popup-content {
   background: rgba(22, 24, 29, 0.94);
   color: #e9ecef;

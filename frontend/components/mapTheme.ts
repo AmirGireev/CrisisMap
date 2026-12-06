@@ -3,16 +3,16 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
-// Das offene Meer und alles außerhalb Portugals liegt unter einer dunkleren Abdeckung, Wasser in Portugal bleibt hell
+// Abdeckung
 export const OUTSIDE_WATER = '#0d5aa7';
 
-// Linie rund um Portugal: Küste und Landgrenze
+// Portugal-Linie
 export const OUTLINE = '#0f1c24';
-// Umrisse anderer Länder: hell und sehr durchsichtig (Alpha 55 von 255)
+// Nachbarländer
 export const FAR_LINE = '#a9cdf5';
 export const FAR_OPACITY = 55 / 255;
 const IS_PORTUGAL = ['any', ['==', ['get', 'adm0_l'], 'PRT'], ['==', ['get', 'adm0_r'], 'PRT']];
-// Ein Teil der Grenze zu Spanien ist in den Kartendaten als umstritten markiert und trägt nur den Namen
+// Umstrittene Grenze
 const IS_PT_DISPUTED = ['in', 'Portugal', ['coalesce', ['get', 'disputed_name'], '']];
 
 type Layer = { id: string; type: string; source?: string; 'source-layer'?: string; filter?: unknown;
@@ -56,7 +56,6 @@ function recolor(layers: Layer[]) {
     else if (/^waterway/.test(id) && l.type === 'line') paint['line-color'] = T.waterway;
     else if (id === 'building') paint['fill-color'] = T.building;
     else if (id === 'boundary_2') {
-      // Grenzen anderer Länder sind kaum zu sehen, die Linie um Portugal kommt als eigene Ebene dazu
       l.filter = ['all', l.filter, ['!', IS_PORTUGAL]];
       paint['line-color'] = FAR_LINE;
       paint['line-opacity'] = FAR_OPACITY;
@@ -75,7 +74,7 @@ function recolor(layers: Layer[]) {
       if (!k) continue;
       paint['line-color'] = /_casing/.test(id) ? T.casing[k] : T.fill[k];
       paint['line-opacity'] = 1;
-      // Hauptstraßen etwas schmaler als im Original, damit sie nicht dominieren, Nebenstraßen bleiben
+      // Hauptstraßen
       const w = paint['line-width'];
       if (k !== 'minor' && Array.isArray(w) && w[0] === 'interpolate') {
         paint['line-width'] = w.map((x, i) => (i >= 4 && i % 2 === 0 && typeof x === 'number' ? x * ROAD_WIDTH : x));
@@ -89,7 +88,7 @@ function recolor(layers: Layer[]) {
 
 export const OUTLINE_WIDTH = ['interpolate', ['linear'], ['zoom'], 3, 2, 8, 3, 12, 4.5];
 
-// Landgrenze von Portugal als eigene Linie über der Abdeckung, die Küste kommt aus einer eigenen Datei
+// Landgrenze
 function addOutline(layers: Layer[]) {
   const border = layers.find((l) => l.id === 'boundary_2');
   if (!border) return;
@@ -99,7 +98,7 @@ function addOutline(layers: Layer[]) {
   layers.splice(layers.indexOf(border) + 1, 0, own);
 }
 
-// Bei einem Fehler gilt die normale Liberty-Karte
+// Ersatz-Karte
 export async function loadMapStyle(): Promise<StyleSpecification | string> {
   try {
     const res = await fetch(STYLE_URL);

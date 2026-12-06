@@ -25,7 +25,6 @@ function nearestWind(map: MapLibreMap, grid: WindSource[], x: number, y: number)
   return best;
 }
 
-// Entweder nahe einem Brand (mit dessen Wind) oder irgendwo im Bild (mit dem Wind des nächsten Rasterpunkts)
 function spawn(map: MapLibreMap, src: WindSource | null, grid: WindSource[], spread: boolean): Particle {
   let x: number;
   let y: number;
@@ -37,7 +36,6 @@ function spawn(map: MapLibreMap, src: WindSource | null, grid: WindSource[], spr
     x = o.x + Math.cos(angle) * dist;
     y = o.y + Math.sin(angle) * dist;
   } else {
-    // Nur über Portugal (mit etwas Rand), im Meer und in den Nachbarländern gibt es keine Linien
     const box = map.getContainer();
     const [[west, south], [east, north]] = LAND;
     x = Math.random() * box.clientWidth;

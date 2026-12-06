@@ -13,7 +13,6 @@ from tests.conftest import make_event
 
 ECHTES_GEMINI = gemini._generate
 
-# Feuer 21 km östlich von Gebiet A (Serra A): Westwind schiebt es weg, Ostwind darauf zu
 LAT, LON = 39.85, -7.6
 
 
@@ -22,7 +21,6 @@ def sauber(monkeypatch):
     gemini._cache.clear()
     gemini._calls.clear()
     simulation._cache.clear()
-    # Kein Hintergrund-Thread aus der Vorberechnung: nur lesen, was gespeichert ist
     monkeypatch.setattr(precompute, 'warnings', lambda: (db.load_result('warnings') or (0, {'state': 'computing', 'places': []}))[1])
     monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(gemini, '_generate', lambda facts_json: (_ for _ in ()).throw(RuntimeError('kein Netz im Test')))
@@ -40,7 +38,6 @@ def bericht_an(monkeypatch):
 
 @pytest.fixture
 def ki(monkeypatch):
-    # Falsches Gemini: merkt sich die Anfragen und antwortet mit dem eingestellten Text
     state = {'calls': [], 'answer': 'The fire may spread, an estimate of 2 hotspots.'}
 
     def fake(facts_json):
@@ -228,7 +225,7 @@ def test_wind_drehen_verschiebt_zonen_alarme_und_orte(tmp_db, natura, ki, berich
     assert r['state'] == 'ok' and r['params'] == {'speed_factor': 1.0, 'turn_deg': 180.0}
     vx, vy = mitte(r['before']['zones'], 12)
     nx, ny = mitte(r['after']['zones'], 12)
-    assert vx > LON and nx < LON  # vorher nach Osten, nachher nach Westen (Wind aus Ost)
+    assert vx > LON and nx < LON
     assert r['before']['alerts'] == [] and [a['area_code'] for a in r['after']['alerts']] == ['PTA']
     assert r['before']['warnings']['places'][0]['level'] == 'green'
     assert r['after']['warnings']['places'][0]['level'] == 'red'
@@ -241,7 +238,7 @@ def test_simulate_neunzig_grad_wandert_nach_sueden(tmp_db, natura):
     r = TestClient(app).post('/simulate', json={'speed_factor': 1, 'turn_deg': 90}).json()
     vx, vy = mitte(r['before']['zones'], 12)
     nx, ny = mitte(r['after']['zones'], 12)
-    assert ny < vy - 0.05  # Wind aus Norden schiebt das Feuer nach Süden
+    assert ny < vy - 0.05
 
 
 def test_schnellerer_wind_macht_zonen_groesser(tmp_db, natura):

@@ -16,7 +16,6 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
         try:
             raw = wind_forecast(c.y, c.x, 24)
         except Exception as e:
-            # Ein Herd ohne Winddaten bekommt keine Prognose, die anderen schon
             print('Kein Wind für', cl['id'], '-', type(e).__name__)
             continue
         winds = [(s * speed_factor, (d + turn_deg) % 360) for s, d in raw]
@@ -29,7 +28,6 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
 
 
 def zones_from(results):
-    # Alle Herde zusammen: pro Zeitpunkt eine Fläche (mögliche Zone)
     hours = sorted({r['hours'] for r in results})
     return {h: unary_union([r['poly'] for r in results if r['hours'] == h]) for h in hours}
 

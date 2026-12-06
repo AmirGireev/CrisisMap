@@ -8,13 +8,13 @@ from app.routing import precompute
 
 CACHE_TTL = 300
 CACHE_SIZE = 16
-SIM_WITH_REPORT = False  # der KI-Bericht zur Simulation ist vorerst aus (spart Zeit und Aufrufe)
-SIM_PLACES = 10  # in der Simulation nur die nächsten Orte, sonst dauert sie zu lange
+SIM_WITH_REPORT = False
+SIM_PLACES = 10
 _cache = {}
 
 
 def snap(req):
-    # Regler-Schritte: Wind 0,1 genau, Drehung 5 Grad genau, so gibt es nur begrenzt viele Berechnungen
+    # Regler runden
     return round(req.speed_factor * 10) / 10, float(round(req.turn_deg / 5) * 5)
 
 
@@ -40,7 +40,7 @@ def _scenario(speed, turn):
 
 
 def quick(speed, turn):
-    # Schneller Teil (Zonen und Schutzgebiete): Orte und Bericht folgen in einer zweiten Anfrage
+    # Schneller Teil
     points = db.list_events('fire')
     if not points:
         return {'state': 'no_fire'}

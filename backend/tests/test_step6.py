@@ -96,7 +96,7 @@ def test_meeresgebiete_fallen_weg_und_kueste_wird_abgeschnitten(tmp_path):
     feats = {f['properties']['SITECODE']: shape(f['geometry'])
              for f in json.loads(dst.read_text(encoding='utf-8'))['features']}
     assert sorted(feats) == ['PT_KUESTE', 'PT_LAND']
-    assert feats['PT_KUESTE'].bounds[0] > -9.0  # das Meer davor ist weg
+    assert feats['PT_KUESTE'].bounds[0] > -9.0
 
 
 def test_protected_ohne_datei(tmp_db, tmp_path, monkeypatch):

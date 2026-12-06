@@ -145,7 +145,7 @@ _all = deque()
 
 
 def allow(ip):
-    # Pro Nutzer und insgesamt nur wenige Anfragen pro Minute
+    # Anfrage-Limit
     now = time.time()
     with _rate_lock:
         while _all and now - _all[0] > 60:
@@ -187,8 +187,15 @@ def _recent(hours_ago):
     return hours_ago is not None and hours_ago < RECENT_FIRE_H
 
 
+def _showing(current, older):
+    if current:
+        return 'now'
+    if older:
+        return 'past_48_hours'
+    return 'none'
+
+
 def _zone(forecast):
-    # Die größte mögliche Zone aller Brände (letzte Prognose-Stunde)
     if not forecast:
         return None
     last = max(z['hours'] for z in forecast)
@@ -196,7 +203,6 @@ def _zone(forecast):
 
 
 def _safe_rows(lat, lon, zone, points, n=SAFE_PLACES):
-    # Nächste Orte außerhalb der Feuerzone und mindestens SAFE_MIN_KM von jedem Brand weg
     out = []
     for p in places.nearby(lat, lon, 80):
         if zone is not None and zone.contains(Point(p['lon'], p['lat'])):
@@ -210,23 +216,27 @@ def _safe_rows(lat, lon, zone, points, n=SAFE_PLACES):
     return out
 
 
+def _public(row):
+    return {k: v for k, v in row.items() if not k.startswith('_')}
+
+
 def _plain(rows, pings):
     for r in rows:
         pings.append((r['_lat'], r['_lon']))
-    return [{k: v for k, v in r.items() if not k.startswith('_')} for r in rows]
+    return [_public(r) for r in rows]
 
 
 def _escape(points, forecast, pings):
-    clusters = sorted(fire_clusters(points), key=lambda c: -c['frp'])[:3]
+    clusters = fire_clusters(points)
     if not clusters:
         return {'active_fires_in_portugal': 0}
     zone = _zone(forecast)
     out = []
-    for c in clusters:
+    for c in sorted(clusters, key=lambda c: -c['frp'])[:3]:
         near = places.nearest_place(c['centroid'].y, c['centroid'].x)
         out.append({'fire_near': gemini._name(near['name']) if near else None,
                     'nearest_safe_places': _plain(_safe_rows(c['centroid'].y, c['centroid'].x, zone, points), pings)})
-    return {'active_fires_in_portugal': len(fire_clusters(points)), 'min_distance_from_fire_km': SAFE_MIN_KM,
+    return {'active_fires_in_portugal': len(clusters), 'min_distance_from_fire_km': SAFE_MIN_KM,
             'for_the_largest_fires': out}
 
 
@@ -255,28 +265,23 @@ def _fires(points, forecast, now, pings):
                 'spreading_towards': _compass(z['spread_bearing'])} for h, z in sorted(hours.items()) if h > 0}
         rows.append((size, cl['frp'], f, c))
     current = [r for r in rows if r[2]['still_detected_recently']]
-    shown = sorted(current or rows, key=lambda t: (-t[0], -t[1]))[:MAX_FIRES]
+    pool = current or rows
+    shown = sorted(pool, key=lambda t: (-t[0], -t[1]))[:MAX_FIRES]
     for _, _, _, c in shown:
         pings.append((c.y, c.x))
-    return {'showing': 'now' if current else 'past_48_hours' if rows else 'none', 'look_back_hours': RECENT_HOURS,
-            'fire_clusters': len(current or rows), 'wildfire_hotspots': sum(r[2]['hotspots'] for r in current or rows),
+    return {'showing': _showing(current, rows), 'look_back_hours': RECENT_HOURS,
+            'fire_clusters': len(pool), 'wildfire_hotspots': sum(r[2]['hotspots'] for r in pool),
             'fires': [f for _, _, f, _ in shown]}
 
 
 def _areas(forecast, pings):
-    first = {}
-    for a in natura.alerts(forecast):
-        cur = first.get(a['area_code'])
-        if cur is None or a['hours'] < cur['hours']:
-            first[a['area_code']] = a
-    ordered = sorted(first.values(), key=lambda a: (a['hours'], a['area_name']))
+    ordered = gemini.earliest_alerts(natura.alerts(forecast))
     for a in ordered[:PING_AREAS]:
         c = natura.center(a['area_code'])
         if c:
             pings.append(c)
     return {'data_available': natura.has_file(), 'may_be_reached_total': len(ordered),
-            'areas': [{'area': gemini._name(a['area_name']), 'code': gemini._name(a['area_code']),
-                       'may_be_reached_within_hours': a['hours']} for a in ordered[:MAX_AREAS]]}
+            'areas': gemini.alert_rows(ordered[:MAX_AREAS])}
 
 
 def _village_rows(warnings):
@@ -297,7 +302,7 @@ def _villages(warnings, pings):
             pings.append((v['_lat'], v['_lon']))
     return {'state': warnings.get('state', 'unavailable'), 'checked_total': len(rows),
             'at_risk_total': len(_at_risk(rows)),
-            'at_risk': [{k: v for k, v in r.items() if not k.startswith('_')} for r in risk]}
+            'at_risk': [_public(r) for r in risk]}
 
 
 def _quake_rows(now):
@@ -311,7 +316,6 @@ def _quake_rows(now):
 
 
 def _split_quakes(rows):
-    # Erdbeben von gerade eben gewinnen, sonst die der letzten 48 Stunden, sonst nichts
     fresh = [q for q in rows if q['hours_ago'] is not None and q['hours_ago'] < NOW_QUAKE_H]
     past = [q for q in rows if q['hours_ago'] is not None and q['hours_ago'] <= RECENT_HOURS]
     if fresh:
@@ -345,11 +349,7 @@ def _storm_row(props, lat, lon):
 
 
 def _storm_rows():
-    out = []
-    for r in db.list_events('storm'):
-        props = json.loads(r['props'] or '{}')
-        out.append(_storm_row(props, r['lat'], r['lon']))
-    return out
+    return [_storm_row(json.loads(r['props'] or '{}'), r['lat'], r['lon']) for r in db.list_events('storm')]
 
 
 def _ended_storm_rows(now):
@@ -362,11 +362,16 @@ def _ended_storm_rows(now):
     return sorted(out, key=lambda s: s['ended_hours_ago'])
 
 
-def _storms(now, pings):
+def _storm_pool(now):
     rows = _storm_rows()
-    mode, shown = ('now', rows) if rows else ('past_48_hours', _ended_storm_rows(now))
-    if not shown:
-        mode = 'none'
+    if rows:
+        return 'now', rows
+    ended = _ended_storm_rows(now)
+    return _showing([], ended), ended
+
+
+def _storms(now, pings):
+    mode, shown = _storm_pool(now)
     for s in shown[:MAX_STORMS]:
         pings.append((s['lat'], s['lon']))
     return {'showing': mode, 'look_back_hours': RECENT_HOURS, 'total_shown': len(shown), 'storms': [
@@ -420,15 +425,12 @@ def _spot_village(near, warnings, has_fire, pings):
                                         'the estimated fire zones'}
 
 
-def _spot_fires(lat, lon, points, forecast, pings):
+def _spot_fires(lat, lon, now, points, forecast, pings):
     clusters = fire_clusters(points)
-    now = db.now()
-    out = {}
     current = [c for c in clusters if _recent(_hours_ago(c['last_ts'], now))]
     pool = current or clusters
-    out['showing'] = 'now' if current else 'past_48_hours' if clusters else 'none'
-    out['look_back_hours'] = RECENT_HOURS
-    out['active_fires_in_portugal'] = len(current)
+    out = {'showing': _showing(current, clusters), 'look_back_hours': RECENT_HOURS,
+           'active_fires_in_portugal': len(current)}
     if not pool:
         return out
     rows = sorted(((_km(lat, lon, c['centroid'].y, c['centroid'].x), c) for c in pool), key=lambda t: t[0])
@@ -448,6 +450,17 @@ def _spot_fires(lat, lon, points, forecast, pings):
     return out
 
 
+def _spot_protected(lat, lon, pings):
+    area = natura.at(lat, lon, NEAR_AREA_KM)
+    if area is None:
+        return {'data_available': False}
+    hit = area['inside'][0] if area['inside'] else area['nearest']
+    c = natura.center(hit['code']) if hit else None
+    if c:
+        pings.append(c)
+    return area
+
+
 def _spot_quakes(lat, lon, now, pings):
     near = [dict(q, km=_km(lat, lon, q['lat'], q['lon'])) for q in _quake_rows(now)]
     near = [q for q in near if q['km'] <= NEAR_QUAKE_KM]
@@ -463,18 +476,13 @@ def _spot_quakes(lat, lon, now, pings):
 
 
 def _spot_storms(lat, lon, now, pings):
-    rows = _storm_rows()
-    mode = 'now'
-    if not rows:
-        rows, mode = _ended_storm_rows(now), 'past_48_hours'
-    out = {'showing': mode if rows else 'none', 'look_back_hours': RECENT_HOURS, 'storms_total': len(rows)}
+    mode, rows = _storm_pool(now)
+    out = {'showing': mode, 'look_back_hours': RECENT_HOURS, 'storms_total': len(rows)}
     if rows:
         s = min(rows, key=lambda s: _km(lat, lon, s['lat'], s['lon']))
         pings.append((s['lat'], s['lon']))
-        out['nearest'] = {**{k: v for k, v in s.items() if k not in ('lat', 'lon', 'ended_hours_ago')},
+        out['nearest'] = {**{k: v for k, v in s.items() if k not in ('lat', 'lon')},
                           'km': round(_km(lat, lon, s['lat'], s['lon']))}
-        if 'ended_hours_ago' in s:
-            out['nearest']['ended_hours_ago'] = s['ended_hours_ago']
     return out
 
 
@@ -503,15 +511,10 @@ def _spot(topic, lat, lon, now, points, forecast, zones, warnings, pings):
     if 'village' in parts:
         s['village_warning'] = _spot_village(near, warnings, bool(points), pings)
     if 'fires' in parts:
-        s['wildfires'] = _spot_fires(lat, lon, points, forecast, pings)
+        s['wildfires'] = _spot_fires(lat, lon, now, points, forecast, pings)
     if 'protected' in parts:
-        area = natura.at(lat, lon, NEAR_AREA_KM)
-        s['protected_area'] = area if area is not None else {'data_available': False}
+        s['protected_area'] = _spot_protected(lat, lon, pings)
         s['protected_area_search_radius_km'] = NEAR_AREA_KM
-        hit = area and ((area['inside'] or [None])[0] or area['nearest'])
-        c = natura.center(hit['code']) if hit else None
-        if c:
-            pings.append(c)
     if 'quakes' in parts:
         s['earthquakes'] = _spot_quakes(lat, lon, now, pings)
     if 'storms' in parts:
@@ -529,7 +532,7 @@ def _spot(topic, lat, lon, now, points, forecast, zones, warnings, pings):
 
 
 def build(topic, spot=None):
-    # Alles hier ist fertig gerechnet, die KI formuliert nur. Dazu kommen die Punkte, die auf der Karte angepingt werden
+    # Fakten sammeln
     now = db.now()
     points = db.list_events('fire')
     forecast = services.build_forecast(points) if points and topic in NEEDS_FORECAST else []
@@ -582,7 +585,6 @@ def _focus(pings):
 
 
 def why(e):
-    # Sagt in einfachen Worten, warum die KI gerade nicht antwortet
     code = getattr(e, 'code', None)
     if isinstance(e, RuntimeError) and 'Schlüssel' in str(e):
         return 'The AI Assistant is not set up yet: the Gemini API key is missing on the server.'

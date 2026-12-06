@@ -22,7 +22,7 @@ MAX_CHARS = 900
 TIMEOUT_MS = 20_000
 MAX_AI_CALLS_PER_MIN = 10
 CACHE_SIZE = 64
-FALLBACK_TTL = 120  # Sekunden: nach einem Ausfall nicht bei jeder Anfrage neu probieren
+FALLBACK_TTL = 120
 SOURCE_TZ = ZoneInfo('Europe/Lisbon')
 
 SYSTEM = (
@@ -41,7 +41,7 @@ _lock = threading.Lock()
 
 
 def _name(value):
-    # Namen stammen aus externen Quellen: nur harmlose Zeichen, begrenzte Länge
+    # Namen säubern
     text = re.sub(r"[^\w\s\-'.,()/]", '', str(value or ''))
     return re.sub(r'\s+', ' ', text).strip()[:60]
 
@@ -78,15 +78,23 @@ def _clusters(forecast):
     return [c for _, _, c in out]
 
 
-def _alerts(alerts):
+def earliest_alerts(alerts):
     first = {}
     for a in alerts:
         cur = first.get(a['area_code'])
         if cur is None or a['hours'] < cur['hours']:
             first[a['area_code']] = a
-    ordered = sorted(first.values(), key=lambda a: (a['hours'], a['area_name']))
-    return len(ordered), [{'area': _name(a['area_name']), 'code': _name(a['area_code']),
-                           'may_be_reached_within_hours': a['hours']} for a in ordered[:MAX_ALERTS]]
+    return sorted(first.values(), key=lambda a: (a['hours'], a['area_name']))
+
+
+def alert_rows(alerts):
+    return [{'area': _name(a['area_name']), 'code': _name(a['area_code']),
+             'may_be_reached_within_hours': a['hours']} for a in alerts]
+
+
+def _alerts(alerts):
+    ordered = earliest_alerts(alerts)
+    return len(ordered), alert_rows(ordered[:MAX_ALERTS])
 
 
 def _places(warnings):
@@ -102,7 +110,7 @@ def _places(warnings):
 
 
 def facts(points, forecast, alerts, warnings, scenario=None):
-    # Alles hier ist fertig gerechnet, die KI bekommt nur diese Zahlen
+    # Fakten sammeln
     clusters = _clusters(forecast)
     total, listed = _alerts(alerts)
     out = {'wildfire_hotspots': len(points), 'fire_clusters': len(fire_clusters(points)),
@@ -168,7 +176,7 @@ def _numbers(text):
 
 
 def _check_ai(text, facts_json, force_estimate=True):
-    # Der Text muss kurz sein, ohne Links, und darf keine Zahlen enthalten, die nicht in den Fakten stehen
+    # KI-Text prüfen
     if not text:
         return None
     text = re.sub(r'[*#`_>\[\]]', '', text)
@@ -197,7 +205,6 @@ def _ask(client, model, system, contents, max_tokens):
 
 
 def call_gemini(system, contents, max_tokens=1024):
-    # Erst das Hauptmodell, bei einem Fehler (z. B. Kontingent leer) das Ersatzmodell aus GEMINI_FALLBACK_MODEL
     key = os.environ.get('GEMINI_API_KEY')
     if not key or key == 'dein_key':
         raise RuntimeError('kein Gemini-Schlüssel')
@@ -242,7 +249,7 @@ def _make(f, facts_json):
 
 
 def report(f):
-    # Gleiche Fakten ergeben denselben Text, Ersatztexte gelten nur kurz
+    # Zwischenspeicher prüfen
     facts_json = json.dumps(f, sort_keys=True, ensure_ascii=False)
     key = hashlib.sha256(facts_json.encode()).hexdigest()
     with _lock:

@@ -16,7 +16,7 @@ MAIN = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_
 SMALL = {'unclassified', 'residential', 'living_street'}
 PLACES = {'city', 'town', 'village', 'hamlet'}
 NEAR_PLACE_KM = 2
-# Standard-Tempo in km/h, wenn kein Tempolimit eingetragen ist
+# Standard-Tempo
 SPEED = {'motorway': 100, 'trunk': 90, 'primary': 70, 'secondary': 60, 'tertiary': 50,
          'unclassified': 40, 'residential': 30, 'living_street': 10}
 
@@ -36,7 +36,7 @@ def speed_kmh(tags):
 
 
 def direction(tags):
-    # 1 = nur vorwärts, -1 = nur rückwärts, 0 = beide Richtungen
+    # Einbahn-Richtung
     o = str(tags.get('oneway', '')).lower()
     if o in ('yes', 'true', '1'):
         return 1
@@ -54,12 +54,12 @@ def meters(a, b):
 
 
 def usable(tags):
-    # Private Wege und Wege ohne Auto-Zugang fallen weg
+    # Wege filtern
     return tags.get('access') not in ('private', 'no') and tags.get('motor_vehicle') not in ('no', 'private')
 
 
 class Edges:
-    # Sammelt gerichtete Kanten (von, nach, Sekunden) platzsparend, bis sie als Kachel gespeichert werden
+    # Kanten sammeln
     def __init__(self):
         self.uid, self.vid = array('q'), array('q')
         self.t, self.xy = array('f'), array('f')
@@ -84,7 +84,6 @@ class Edges:
 
 
 def add_way(ids, pts, tags, edges_for):
-    # Eine OSM-Straße wird zu Kanten, jede Kante gehört zur Kachel ihres Startpunkts
     ms = speed_kmh(tags) / 3.6
     d = direction(tags)
     for k in range(len(ids) - 1):
@@ -118,7 +117,6 @@ def read_places(pbf):
 
 
 def read_roads(pbf, found):
-    # Hauptstraßen immer, kleine Straßen nur nahe Orten (ca. 2 km)
     import osmium
     from scipy.spatial import cKDTree
     cos = math.cos(math.radians(39.5))

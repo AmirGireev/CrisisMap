@@ -26,14 +26,13 @@ STALE_INGEST_MIN = 15
 
 
 def allowed_origins():
-    # Erlaubte Webseiten, kommagetrennt in ALLOWED_ORIGINS; ohne Angabe nur der lokale Test
     raw = os.environ.get('ALLOWED_ORIGINS') or 'http://localhost:3000'
     return [o.strip().rstrip('/') for o in raw.split(',') if o.strip()]
 
 
 @asynccontextmanager
 async def lifespan(app):
-    # Auf dem Server ist die Datenbank nach einem Neustart leer: dann gleich einmal abrufen
+    # Abruf beim Start
     if os.environ.get('AUTO_INGEST_ON_START') == '1':
         db.init()
         last = db.load_result('ingest')
@@ -59,7 +58,6 @@ def health():
 
 @app.post('/ingest', status_code=202)
 def ingest(request: Request):
-    # Wird von außen alle 15 Minuten aufgerufen (geschützt mit Geheimwort), der Abruf läuft im Hintergrund
     token = os.environ.get('INGEST_TOKEN') or ''
     if not token:
         return JSONResponse({'detail': 'Ingest is not enabled.'}, status_code=503)
@@ -82,19 +80,16 @@ def _event_feature(r, ended=False):
 
 @app.get('/events')
 def events(type: str | None = None):
-    # Nur gültige Ereignisse, mit Zeitstempel und "gültig bis", Brände mit dem nächsten Ort
     return {'type': 'FeatureCollection', 'features': [_event_feature(r) for r in db.list_events(type)]}
 
 
 @app.get('/events/ended')
 def events_ended(type: str | None = None):
-    # Beendete Ereignisse der letzten 48 Stunden, nur als Rückblick, nicht mehr aktiv
     return {'type': 'FeatureCollection', 'features': [_event_feature(r, True) for r in db.list_ended(type)]}
 
 
 @app.get('/status')
 def status():
-    # Wann die Datenquellen zuletzt abgerufen wurden
     last = db.load_result('ingest')
     return {'last_ingest': db.iso(last[0]) if last else None}
 
@@ -110,7 +105,6 @@ def forecast():
 
 @app.get('/wind')
 def wind():
-    # Wind über ganz Portugal, auch ohne Brände, bei Ausfall eine leere Liste
     try:
         return {'points': weather.wind_grid()}
     except Exception as e:
@@ -120,7 +114,6 @@ def wind():
 
 @app.get('/protected')
 def protected():
-    # Schutzgebiete für die Karte, die Datei bleibt im Speicher
     if not natura.has_file():
         return {'available': False, 'geojson': {'type': 'FeatureCollection', 'features': []}}
     return {'available': True, 'geojson': natura.geojson()}
@@ -128,13 +121,11 @@ def protected():
 
 @app.get('/protected-alerts')
 def protected_alerts():
-    # Reine Regel, keine KI: berührt die mögliche Zone ein Schutzgebiet?
     return {'available': natura.has_file(),
             'alerts': natura.alerts(_fire_forecast())}
 
 
 def _zones():
-    # Vorberechnete Zonen, sonst frisch gerechnet
     return precompute.current_zones() or services.zones_from(_fire_forecast())
 
 
@@ -163,7 +154,7 @@ def report():
         return {'text': 'The situation report is currently unavailable.', 'source': 'fallback', 'estimate': True}
 
 
-# Die Simulation ist schwer (Straßen laden): nur eine gleichzeitig, und wer schon weggeklickt hat, wird übersprungen
+# Simulations-Sperre
 _sim_lock = asyncio.Lock()
 
 

@@ -3,7 +3,6 @@ import type { ProtectedAlert } from '../lib/hazardModel';
 
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
-// Festland, bestimmt den kleinsten erlaubten Zoom
 export const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
 
 export const HOURS = [3, 6, 12];
@@ -33,7 +32,6 @@ function span(ms: number): string {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
-// Minuten ab zwei Stunden als ungefähre Stunden
 export function minutesText(min: number): string {
   return min < 120 ? `${Math.round(min)} min` : `about ${Math.round(min / 60)} h`;
 }
@@ -54,7 +52,6 @@ export type WindSource = WindInfo & { lon: number; lat: number };
 
 export const REPLAY_HOURS = 48;
 
-// Beschriftung des Zeitreglers: der Stand zu einem früheren Zeitpunkt, nicht ein Zeitraum
 export function replayLabel(hoursAgo: number, now: number): string {
   if (hoursAgo <= 0) return 'Showing the situation now';
   return `Showing the situation at ${clockTime(now - hoursAgo * 3_600_000)} (${Math.round(hoursAgo)} h ago)`;
@@ -65,7 +62,6 @@ export type EventItem = { id: string; type: string; lon: number; lat: number; se
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
   newest: string; severity: number; detail?: string; ended?: string };
 
-// Sturm oder Überschwemmung: Art (Winter-/Tropensturm, Flood), wo und wie stark (Windtempo oder Warnstufe), ohne Namen
 export function stormInfo(props: Record<string, unknown>, lat: number, lon: number):
   { title: string; kind: string; where: string; strength: string } {
   const kind = typeof props.kind === 'string' ? props.kind : 'Tropical storm';
@@ -79,12 +75,20 @@ export function stormInfo(props: Record<string, unknown>, lat: number, lon: numb
   return { title: `${kind}, ${where}`, kind, where, strength: parts.join(', ') || 'strength unknown' };
 }
 
-function eventTitle(e: EventItem): string {
-  if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire';
-  return e.place || (e.type === 'earthquake' ? 'Earthquake' : e.type === 'flood' ? 'Flood' : 'Storm');
+export function hasStormInfo(type: unknown): boolean {
+  return type === 'storm' || type === 'flood';
 }
 
-// Satellitenpunkte dicht beieinander (ca. 3 km) sind ein Brand, alles andere bleibt einzeln, neueste zuerst
+export function placeName(props: Record<string, unknown>): string | undefined {
+  return [props.place, props.name].find((x) => typeof x === 'string') as string | undefined;
+}
+
+function eventTitle(e: EventItem): string {
+  if (e.type === 'fire') return e.near ? `Near ${e.near.name}` : 'Wildfire';
+  return e.place || (EVENT_TYPES.find((t) => t.id === e.type)?.short ?? 'Storm');
+}
+
+// Nahe Brände bündeln
 export function groupEvents(items: EventItem[]): EventGroup[] {
   const groups: EventGroup[] = [];
   for (const e of [...items].sort((a, b) => b.severity - a.severity)) {
@@ -106,7 +110,6 @@ export type RouteInfo = { state: string; minutes?: number; slack_min?: number | 
 
 export type ProtectedInfo = { available: boolean; alerts: ProtectedAlert[] };
 
-// Pro Schutzgebiet nur der früheste Alarm, früheste zuerst
 export function uniqueAlerts(alerts: ProtectedAlert[]): ProtectedAlert[] {
   const best = new Map<string, ProtectedAlert>();
   for (const a of alerts) {
@@ -129,7 +132,6 @@ export type Toggles = {
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
   sim: boolean;
 };
-// Live-Ereignisse und Gruppieren sind an, alle Zusatz-Ebenen aus (die Warnung läuft immer automatisch)
 export const DEFAULT_ON: Toggles = {
   fire: true, quake: true, storm: true, flood: true, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
@@ -153,11 +155,6 @@ export function turnText(deg: number): string {
   return `${Math.abs(deg)}° ${deg > 0 ? 'clockwise' : 'counter-clockwise'}`;
 }
 
-export function atRisk(w: WarningsResult | undefined): Place[] {
-  return (w?.places ?? []).filter((p) => p.level === 'red' || p.level === 'orange');
-}
-
-// key ist zugleich der Schalter und der Name des Symbols
 export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'flood'; color: string;
   label: string; short: string };
 
@@ -187,7 +184,6 @@ export function leaveText(p: Place): string {
 
 export const fc = (features: object[]) => ({ type: 'FeatureCollection', features }) as never;
 
-// Text für alle Ergebnisse außer einer gefundenen Route
 export function describeEscape(r: RouteInfo) {
   switch (r.state) {
     case 'loading': return 'Calculating route...';

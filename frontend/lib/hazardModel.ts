@@ -2,7 +2,7 @@
 export type EventType = 'fire' | 'earthquake' | 'storm' | 'flood';
 export type PlaceStatus = 'ok' | 'tight' | 'dead_end' | 'unknown';
 
-// GeoJSON-Form, wie sie das Backend liefert
+// GeoJSON-Form
 export type Geometry = { type: string; coordinates: unknown };
 
 export interface HazardEvent {
@@ -11,8 +11,8 @@ export interface HazardEvent {
   lat: number;
   lon: number;
   severity: number;
-  ts: string; // ISO, UTC
-  valid_until: string; // ISO, UTC
+  ts: string;
+  valid_until: string;
   source: string;
   props: Record<string, unknown>;
 }

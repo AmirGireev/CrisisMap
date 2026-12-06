@@ -6,7 +6,7 @@ from shapely import wkb
 from app import db, services
 from app.routing import places
 
-MAX_AGE_MIN = 20  # ältere Ergebnisse gelten als veraltet
+MAX_AGE_MIN = 20
 _lock = threading.Lock()
 
 
@@ -21,7 +21,6 @@ def warnings_for(points, zones, now=None, max_places=None):
 
 
 def run():
-    # Wird nach jedem Datenabruf aufgerufen
     points = db.list_events('fire')
     zones = services.zones_from(services.build_forecast(points))
     warnings = warnings_for(points, zones)
@@ -38,7 +37,6 @@ def _fresh(key):
 
 
 def current_zones():
-    # Vorberechnete Zonen, None wenn es keine frischen gibt
     stored = _fresh('zones')
     if stored is None:
         return None
@@ -55,7 +53,6 @@ def _background():
 
 
 def warnings():
-    # Liest nur das Ergebnis, ist es veraltet, wird im Hintergrund neu gerechnet
     stored = _fresh('warnings')
     if stored is not None:
         return stored

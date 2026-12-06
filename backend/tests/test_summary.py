@@ -420,7 +420,6 @@ def test_ausfall_nennt_den_grund(lage, ki, fehler, wort):
 
 
 class _Modelle:
-    # Falscher Gemini-Client: das Hauptmodell schlägt fehl, jedes andere antwortet
     def __init__(self, calls, fail='haupt'):
         self.calls, self.fail = calls, fail
         self.models = self

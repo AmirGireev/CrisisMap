@@ -9,12 +9,11 @@ _CONTROL = re.compile(r'[\x00-\x1f\x7f]')
 
 
 def clean(value, limit=120):
-    # Externe Texte: Steuerzeichen raus, Länge begrenzen
+    # Texte bereinigen
     return _CONTROL.sub(' ', str(value))[:limit].strip()
 
 
 def build(**kw):
-    # Gibt ein geprüftes Ereignis zurück oder None, wenn die Daten ungültig sind
     try:
         return Event(**kw)
     except ValidationError:

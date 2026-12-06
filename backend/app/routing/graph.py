@@ -15,16 +15,16 @@ from app.region import BBOX_LAND
 
 DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
 ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
-TILE = 0.25  # Grad, feste Kacheln wie beim Vorbereiten der Straßen
-PAD = float(os.environ.get('ROUTE_PAD') or 0.3)  # Ausschnitt um die Zone, ca. 33 km
-MAX_SNAP_KM = 3  # weiter als das von der nächsten Straße = keine Route
-CUTOFF = 4 * 3600  # Fahrzeit-Grenze der Suche in Sekunden
-START_M = 250  # auch Kreuzungen bis so nah am Klick (Meter) kommen als Start in Frage
+TILE = 0.25
+PAD = float(os.environ.get('ROUTE_PAD') or 0.3)
+MAX_SNAP_KM = 3
+CUTOFF = 4 * 3600
+START_M = 250
 START_K = 8
-ACCESS_MS = 10  # m/s vom Klick bis zur Straße
-MAX_TARGETS = 500  # so viele Ziele werden höchstens der Reihe nach geprüft
-NEAR_FIRE_KM = 1.5  # Straßen so nah am aktuellen Feuer sind sehr unbeliebt
-NEAR_FIRE_PEAK = 15.0  # Aufschlag direkt am Feuer, nimmt bis NEAR_FIRE_KM auf 1 ab
+ACCESS_MS = 10
+MAX_TARGETS = 500
+NEAR_FIRE_KM = 1.5
+NEAR_FIRE_PEAK = 15.0
 
 
 @functools.lru_cache(maxsize=1)
@@ -45,7 +45,6 @@ def tile_bbox(t, overlap=0.0):
 
 
 def tiles_for(bounds):
-    # Alle Kacheln mit Land im Ausschnitt um die Zone
     w, s, e, n = bounds
     bw, bs, be, bn = BBOX_LAND
     w, s, e, n = max(w - PAD, bw), max(s - PAD, bs), min(e + PAD, be), min(n + PAD, bn)
@@ -70,9 +69,9 @@ def roads_available():
     return os.path.isdir(ROADS_DIR) and any(f.endswith('.npz') for f in os.listdir(ROADS_DIR))
 
 
-@functools.lru_cache(maxsize=1)  # wenig Speicher, nur 1 Ausschnitt
+@functools.lru_cache(maxsize=1)
 def _prepare(tiles):
-    # Kacheln nacheinander lesen und gleich zusammenführen, damit nie alles doppelt im Speicher liegt
+    # Kacheln einlesen
     parts = []
     for t in tiles:
         with np.load(tile_path(t)) as f:
@@ -90,7 +89,7 @@ def _prepare(tiles):
     v = np.concatenate([inv[int(o) + p[3]] for o, p in zip(offs, parts)])
     t = np.concatenate([p[4] for p in parts])
     del parts, inv
-    # Kanten, die in zwei Kacheln stehen, nur einmal, mit der kürzesten Zeit
+    # Doppelte Kanten entfernen
     key = u.astype(np.int64) * n + v
     order = np.lexsort((t, key))
     key = key[order]
@@ -100,7 +99,6 @@ def _prepare(tiles):
 
 
 def make_prep(xs, ys, u, v, t):
-    # Ein Ausschnitt: Koordinaten der Kreuzungen und die Kanten als fertige Matrix (von, nach, Sekunden)
     n = len(xs)
     csr = csr_matrix((np.asarray(t, dtype=np.float64),
                       (np.asarray(u, dtype=np.int32), np.asarray(v, dtype=np.int32))), shape=(n, n))
@@ -116,7 +114,7 @@ def km_between(lon1, lat1, lon2, lat2):
 
 
 def _starts(prep, lon, lat):
-    # Die nächsten Kreuzungen um den Klick (Meter): nicht nur die eine nächste, sie kann eine Einbahn-Rampe sein
+    # Startkreuzungen suchen
     d = np.hypot((prep['xs'] - lon) * math.cos(math.radians(lat)) * 111320.0, (prep['ys'] - lat) * 110570.0)
     k = min(START_K, len(d))
     idx = np.argpartition(d, k - 1)[:k]
@@ -127,7 +125,7 @@ def _starts(prep, lon, lat):
 
 
 def _real_times(csr, path):
-    # Echte Fahrzeit (Sekunden) bis zu jeder Kreuzung des Weges
+    # Fahrzeit berechnen
     t = [0.0]
     for a, b in zip(path, path[1:]):
         lo, hi = csr.indptr[a], csr.indptr[a + 1]
@@ -136,7 +134,7 @@ def _real_times(csr, path):
 
 
 def _fire_km(fire, coords):
-    # Kleinster Abstand der Route zum aktuellen Brandgebiet in km (grob, mit Breitenkorrektur)
+    # Feuerabstand messen
     cos = math.cos(math.radians(coords[0][1]))
 
     def scale(g):
@@ -145,8 +143,7 @@ def _fire_km(fire, coords):
 
 
 def _fire_penalty(zones, inside, xs, ys):
-    # Sekunden, bis das Feuer die Kreuzung erreicht, und ein Aufschlag auf die Fahrzeit:
-    # je früher das Feuer kommt und je näher am Brand, desto "teurer", so führt die Route vom Feuer weg
+    # Strafzeit berechnen
     hmin = min(zones)
     t_hit = np.full(len(xs), np.inf)
     mult = np.ones(len(xs))
@@ -161,7 +158,6 @@ def _fire_penalty(zones, inside, xs, ys):
 
 
 def _path(pred, target, n):
-    # Weg vom gedachten Startpunkt n bis zum Ziel, ohne den Startpunkt selbst
     path = [int(target)]
     while path[-1] != n:
         path.append(int(pred[path[-1]]))
@@ -173,7 +169,7 @@ _zone_cache = {'on': False, 'entry': None}
 
 @contextlib.contextmanager
 def zone_cache():
-    # Viele Routen mit denselben Zonen (Orts-Prüfung): die Rechnung pro Kreuzung nur einmal machen
+    # Zonen-Zwischenspeicher
     _zone_cache['on'] = True
     try:
         yield
@@ -183,14 +179,12 @@ def zone_cache():
 
 
 def _zone_data(prep, zones):
-    # Alles, was nur von Ausschnitt und Zonen abhängt, nicht vom Startpunkt
     key = tuple(sorted((h, id(g)) for h, g in zones.items()))
     e = _zone_cache['entry']
     if e and e['prep'] is prep and e['key'] == key:
         return e
     xs, ys, csr, row = prep['xs'], prep['ys'], prep['csr'], prep['row']
     inside = {h: shapely.contains_xy(zones[h], xs, ys) for h in zones}
-    # Kreuzungen im Brandgebiet fallen weg
     gone = inside[min(zones)].copy()
     t_hit, mult = _fire_penalty(zones, inside, xs, ys)
     e = {'prep': prep, 'zones': dict(zones), 'key': key, 'inside': inside, 'gone': gone,
@@ -216,7 +210,7 @@ def _route(prep, start, zones, cutoff=None):
     data = z['base'].copy()
     data[z['gone_edge']] = np.inf
     if gone[starts].any():
-        # Die Startkreuzungen bleiben befahrbar, auch wenn sie schon im Brandgebiet liegen
+        # Start freigeben
         gone = gone.copy()
         gone[starts] = False
         opened = np.zeros(n, dtype=bool)
@@ -224,7 +218,7 @@ def _route(prep, start, zones, cutoff=None):
         sel = opened[row] | opened[csr.indices]
         data[sel] = z['base'][sel]
         data[sel & (gone[row] | gone[csr.indices])] = np.inf
-    # Ein gedachter Startpunkt (Knoten n) führt zu den Startkreuzungen, je weiter weg, desto teurer
+    # Startknoten anlegen
     access = meters / ACCESS_MS
     graph = csr_matrix((np.concatenate([data, access * mult[starts]]),
                         np.concatenate([csr.indices, starts]),
@@ -233,7 +227,6 @@ def _route(prep, start, zones, cutoff=None):
                           limit=cutoff * float(mult.max()))
     cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist[:n]))[0]
     if len(cand) > MAX_TARGETS:
-        # Nur die nächsten Ziele brauchen eine Reihenfolge, nicht alle erreichbaren Kreuzungen
         cand = np.sort(cand[np.argpartition(dist[cand], MAX_TARGETS - 1)[:MAX_TARGETS]])
     for target in cand[np.argsort(dist[cand], kind='stable')]:
         nodes = _path(pred, target, n)
@@ -250,12 +243,10 @@ def _route(prep, start, zones, cutoff=None):
 
 
 def parts_of(geom):
-    # Einzelne zusammenhängende Flächen (jeder Brandherd-Bereich für sich)
     return list(geom.geoms) if hasattr(geom, 'geoms') else [geom]
 
 
 def escape_route(start, zones, tiles=None, cutoff=None):
-    # start = (lon, lat), zones = {Stunden: mögliche Zone als Shapely-Fläche}
     if not zones:
         return {'state': 'no_fire'}
     here = Point(start)

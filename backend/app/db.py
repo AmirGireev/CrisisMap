@@ -14,7 +14,6 @@ DB = os.environ.get('WILDGUARD_DB') or os.path.join(
 
 
 def now():
-    # Eigene Funktion, damit Tests eine künstliche Uhrzeit setzen können
     return datetime.now(timezone.utc)
 
 
@@ -37,18 +36,18 @@ def init():
             key TEXT PRIMARY KEY, ts TEXT, data TEXT)''')
         cols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
         if 'valid_until' not in cols:
-            # Alte Tabelle ohne Haltbarkeit: Spalten ergänzen, alte Zeilen sind nicht mehr gültig
+            # Tabelle umstellen
             c.execute('ALTER TABLE events ADD COLUMN valid_until TEXT')
             c.execute('ALTER TABLE events ADD COLUMN source TEXT')
             c.execute('DELETE FROM events WHERE valid_until IS NULL')
         if 'ended_ts' not in cols:
             c.execute('ALTER TABLE events ADD COLUMN ended_ts TEXT')
-        # Zeilen mit kaputter Gültigkeit (nicht im Format JJJJ-MM-TTThh:mm:ssZ) sind unbrauchbar
+        # Kaputte Zeilen löschen
         c.execute("DELETE FROM events WHERE valid_until NOT LIKE '____-__-__T__:__:__Z'")
 
 
 def upsert(events):
-    # Jedes Ereignis wird gegen das Schema geprüft, danach nur als Daten gespeichert
+    # Ereignisse prüfen
     rows = []
     for e in events:
         ev = e if isinstance(e, Event) else Event(**e)
@@ -62,7 +61,6 @@ def upsert(events):
 
 
 def purge_expired():
-    # Beendete Ereignisse bleiben ENDED_HOURS lang, danach werden sie gelöscht
     init()
     cutoff = iso(now() - timedelta(hours=ENDED_HOURS))
     with closing(conn()) as c, c:
@@ -70,7 +68,7 @@ def purge_expired():
 
 
 def sync_source(source, keep_ids):
-    # Ereignisse einer Quelle, die dort nicht mehr aktiv geführt werden, gelten sofort als beendet
+    # Fehlende beenden
     init()
     keep = list(keep_ids)
     t = iso(now())
@@ -82,7 +80,6 @@ def sync_source(source, keep_ids):
 
 
 def save_result(key, obj):
-    # Vorberechnete Ergebnisse (Zonen, Orts-Warnungen) als JSON ablegen
     init()
     with closing(conn()) as c, c:
         c.execute('INSERT OR REPLACE INTO results (key, ts, data) VALUES (?,?,?)',
@@ -99,7 +96,6 @@ def load_result(key):
 
 
 def list_events(type=None):
-    # Nur gültige Ereignisse, abgelaufene werden nie ausgeliefert
     init()
     q = 'SELECT * FROM events WHERE valid_until > ? AND ended_ts IS NULL'
     args = [iso(now())]
@@ -111,7 +107,6 @@ def list_events(type=None):
 
 
 def list_ended(type=None):
-    # Beendete Ereignisse der letzten ENDED_HOURS Stunden, mit dem Zeitpunkt des Endes in ended_at
     init()
     t = now()
     q = ('SELECT *, COALESCE(ended_ts, valid_until) AS ended_at FROM events '

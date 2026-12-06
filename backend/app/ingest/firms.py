@@ -20,7 +20,7 @@ def fetch(days=1):
         r = httpx.get(url, timeout=60)
         r.raise_for_status()
     except httpx.HTTPError:
-        # Meldung ohne URL, sonst stünde der Key im Log
+        # Fehler ohne URL
         raise RuntimeError('FIRMS-Abfrage fehlgeschlagen') from None
     reader = csv.DictReader(io.StringIO(r.text))
     if not reader.fieldnames or 'latitude' not in reader.fieldnames:

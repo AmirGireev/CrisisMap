@@ -19,7 +19,6 @@ function scaleGeometry(g: Geo, k: number): Geo {
   return { type: 'MultiPolygon', coordinates: (g.coordinates as number[][][][]).map((poly) => poly.map(scale)) };
 }
 
-// Zwei kleinere Kopien des Kerns ergeben den Verlauf, die Umrisse der möglichen Zonen bekommen eine Beschriftung
 export function withExtras(zones: Collection): { zones: Collection; outlines: Collection } {
   const features = [...zones.features];
   const outlines: Feature[] = [];

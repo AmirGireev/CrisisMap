@@ -11,18 +11,18 @@ from app.region import in_sea_box
 WARNINGS_URL = 'https://api.ipma.pt/open-data/forecast/warnings/warnings_www.json'
 AREAS_URL = 'https://api.ipma.pt/open-data/distrits-islands.json'
 SOURCE = 'IPMA'
-VALID = timedelta(hours=3)  # wird bei jedem Abruf erneuert, danach verfällt die Meldung
+VALID = timedelta(hours=3)
 TZ = ZoneInfo('Europe/Lisbon')
 KINDS = {'Vento': ('wind', 'storm', 'Winter storm', ('orange', 'red')),
          'Agitação Marítima': ('sea', 'storm', 'Winter storm', ('orange', 'red')),
-         'Precipitação': ('flood', 'flood', 'Flood', ('red',))}  # Regen zählt erst bei Rot
-LEVELS = {'orange': 6.0, 'red': 9.0}  # gelb ist zu häufig, erst Orange gilt als Sturm
+         'Precipitação': ('flood', 'flood', 'Flood', ('red',))}
+LEVELS = {'orange': 6.0, 'red': 9.0}
 AREAS_TTL = 86400
 _areas = None
 
 
 def areas():
-    # Pro Warngebiet der erste Ort der IPMA-Liste (Bezirkshauptstadt) als Punkt auf der Karte
+    # Warngebiete laden
     global _areas
     if _areas and time.time() - _areas[0] < AREAS_TTL:
         return _areas[1]

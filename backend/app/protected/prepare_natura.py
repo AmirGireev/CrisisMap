@@ -10,26 +10,26 @@ from app import region
 from app.protected import natura
 from app.region import BBOX_LAND
 
-MIN_LAND_SHARE = 0.5  # weniger Landanteil als das = Meeresgebiet
-COAST_MARGIN = 0.02  # Grad, Spielraum, weil die Küstenlinie grob ist
+MIN_LAND_SHARE = 0.5
+COAST_MARGIN = 0.02
 
 
 def convert(src, dst=natura.FILE):
     import geopandas as gpd
     g = gpd.read_file(src).to_crs(4326)
     col = {c.upper(): c for c in g.columns}
-    # Die EEA-Datei und die ICNF-Datei nennen die Felder etwas anders
+    # Felder lesen
     for want, other in (('SITECODE', 'SITE_CODE'), ('SITENAME', 'SITE_NAME'), ('SITETYPE', 'TIPO')):
         if want not in col and other in col:
             col[want] = col[other]
     g = g[g[col['SITECODE']].astype(str).str.startswith('PT')]
-    # Reine Meeresgebiete raus, sofern die Datei ein Meeres-Feld hat
+    # Meeresgebiete entfernen
     for name, c in col.items():
         if 'MARINE' in name and g[c].dtype.kind in 'fi':
             g = g[g[c].fillna(0) < 99]
     w, s, e, n = BBOX_LAND
     g = g.cx[w:e, s:n]
-    # Gebiete, die fast nur im Meer liegen, fallen weg, bei den anderen wird das Meer abgeschnitten
+    # Meer abschneiden
     land = make_valid(region.land_geometry())
     g = g.assign(geometry=g.geometry.make_valid())
     g = g[g.geometry.intersection(land).area / g.geometry.area >= MIN_LAND_SHARE]

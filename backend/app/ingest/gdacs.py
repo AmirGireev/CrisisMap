@@ -8,7 +8,7 @@ from app.region import in_sea_box
 
 URL = 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH'
 SOURCE = 'GDACS'
-VALID = timedelta(hours=3)  # wird bei jedem Abruf erneuert, danach verfällt die Meldung
+VALID = timedelta(hours=3)
 
 
 def _utc(text):

@@ -91,7 +91,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     }
   }, [onFocus]);
 
-  // Beim Ort-Wählen geht das Fenster zu und klappt danach (Ort gewählt oder abgebrochen) wieder auf, kurz gegen Fehlklicks gesperrt
+  // Ort wählen
   const [seenPicking, setSeenPicking] = useState(picking);
   const [guard, setGuard] = useState(false);
   if (picking !== seenPicking) {
@@ -119,13 +119,12 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     try {
       window.localStorage.setItem(STORAGE_KEY, value ? 'on' : 'off');
     } catch {
-      // ohne Speicher gilt der Schalter nur bis zum Neuladen
+      // Ohne Speicher
     }
     if (!value) clearResult();
   };
 
-
-  // Ist zu wenig Platz, werden erst Nebensachen ausgeblendet (Stufen 1 bis 6), der Text bleibt bis zuletzt
+  // Platz anpassen
   const fit = useCallback(() => {
     const box = boxRef.current;
     const body = bodyRef.current;
@@ -150,7 +149,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
     };
   }, [fit, open, picking]);
 
-  // Fenster am Rand größer oder kleiner ziehen, es bleibt unten in der Mitte verankert
+  // Größe ziehen
   const startResize = (edge: Edge) => (e: ReactPointerEvent<HTMLDivElement>) => {
     const box = boxRef.current;
     if (!box) return;
@@ -194,16 +193,20 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
   }
 
   if (!open && aiOn && (busy || result)) {
+    const reopen = () => {
+      clearResult();
+      setOpen(true);
+    };
     return (
       <div className={styles.dock} data-ai-dock>
         <div className={styles.joined}>
-          <button className={styles.joinedBar} onClick={() => { clearResult(); setOpen(true); }} aria-expanded={false}>
+          <button className={styles.joinedBar} onClick={reopen} aria-expanded={false}>
             <Icon name="spark" size={16} />
             <span className={styles.barText}>AI Assistant</span>
             <span className={`${styles.state} ${styles.stateOn}`}>On</span>
           </button>
           <button className={styles.textCard} aria-live="polite" title="Click to open the AI Assistant"
-            onClick={() => { clearResult(); setOpen(true); }}>
+            onClick={reopen}>
             {busy
               ? <span className={styles.working}>Writing summary...</span>
               : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
@@ -258,8 +261,7 @@ export default function SummaryPanel({ spot, picking, onPick, onClearSpot, onFoc
             <div className={styles.spotText}>
               <strong>{spot ? 'Spot chosen' : 'Ask about a place'}</strong>
               <span>
-                {!spot && 'Click a place on the map to get a summary for it.'}
-                {spot && `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}`}
+                {spot ? `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}` : 'Click a place on the map to get a summary for it.'}
               </span>
             </div>
             {spot && <button className={styles.link} onClick={clearSpot}>Remove</button>}

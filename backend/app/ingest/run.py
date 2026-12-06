@@ -13,7 +13,7 @@ HISTORY_HOURS = 48
 
 
 def remember_ended_storms(active_ids, source=None):
-    # Stürme, die ihre Quelle nicht mehr führt, bleiben 48 Stunden als Rückblick gespeichert
+    # Sturm-Rückblick speichern
     cutoff = db.now() - timedelta(hours=HISTORY_HOURS)
     stored = db.load_result('storm_history')
     kept = [h for h in (stored[1] if stored else [])
@@ -40,7 +40,7 @@ def run():
             if src in (gdacs, ipma):
                 remember_ended_storms({e.id for e in events}, src.SOURCE)
             if hasattr(src, 'SOURCE'):
-                # Quelle führt Meldungen als aktiv: was dort fehlt, verschwindet hier sofort
+                # Fehlende beenden
                 db.sync_source(src.SOURCE, [e.id for e in events])
         except Exception as e:
             counts[name] = None

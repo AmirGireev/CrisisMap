@@ -16,7 +16,6 @@ from tests.conftest import make_event
 LAT, LON = 39.8, -8.0
 
 
-# Kleines Straßennetz: West-Ost-Straße durch den Ort V bei (-8.0, 39.8)
 def make_prep(west=True, east=True, travel=300):
     nodes = {'V': (-8.00, LAT)}
     if west:
@@ -36,14 +35,12 @@ def make_prep(west=True, east=True, travel=300):
 
 
 def zones_east():
-    # Feuer im Osten: jetzt bei E1, später bis über V hinaus
     return {0: box(-7.97, 39.78, -7.93, 39.82), 3: box(-7.97, 39.78, -7.88, 39.82),
             6: box(-8.02, 39.78, -7.80, 39.82), 12: box(-8.02, 39.78, -7.70, 39.82)}
 
 
 @pytest.fixture(autouse=True)
 def nur_beispieldaten(monkeypatch, tmp_path_factory):
-    # Die echten Straßendateien auf dem Rechner dürfen die Tests nie beeinflussen
     monkeypatch.setattr(graph, 'ROADS_DIR', str(tmp_path_factory.mktemp('leer')))
     graph._prepare.cache_clear()
 
@@ -55,7 +52,7 @@ def test_route_fuehrt_vom_feuer_weg():
     xs = [c[0] for c in r['line']['coordinates']]
     assert xs[0] == -8.0 and xs[-1] < -8.0 and len(xs) >= 2
     assert r['minutes'] == 5.0
-    assert r['slack_min'] == 360.0  # V wird erst nach 6 Stunden erreicht
+    assert r['slack_min'] == 360.0
     assert all(x < -7.99 for x in xs)
 
 
@@ -65,7 +62,6 @@ def test_einziger_ausgang_im_feuer_ist_sackgasse():
 
 
 def test_zu_spaet_ist_sackgasse():
-    # Straße nach Westen führt durch ein Gebiet, das nach 3 Stunden brennt, Fahrt dauert 4 Stunden
     prep, _ = make_prep(east=False, travel=4 * 3600)
     zones = {0: box(-8.01, 39.78, -7.99, 39.82), 3: box(-8.06, 39.78, -7.98, 39.82),
              6: box(-8.12, 39.78, -7.98, 39.82), 12: box(-8.12, 39.78, -7.98, 39.82)}
@@ -92,9 +88,7 @@ def test_weit_weg_von_jeder_strasse():
     assert graph._route(prep, (-8.0, 40.5), zones_east())['state'] == 'no_roads'
 
 
-# Abstand zum Feuer: die Route soll nicht dicht am Brand vorbeiführen
 def netz_mit_zwei_ausgaengen(west=True, east=True):
-    # V in der Mitte. Osten: kurzer Weg dicht am Feuer vorbei. Westen: längerer Weg vom Feuer weg
     nodes = {'V': (-8.00, 39.80), 'A': (-7.945, 39.80), 'A2': (-7.945, 39.83), 'S1': (-7.80, 39.83),
              'B': (-8.05, 39.80), 'S2': (-8.30, 39.80)}
     ids = {k: i for i, k in enumerate(nodes)}
@@ -117,8 +111,8 @@ def zonen_am_feuer():
 def test_route_meidet_die_naehe_des_feuers():
     r = graph._route(netz_mit_zwei_ausgaengen(), (-8.0, 39.8), zonen_am_feuer())
     assert r['state'] == 'ok'
-    assert r['line']['coordinates'][-1][0] < -8.0  # nach Westen, obwohl Osten kürzer wäre
-    assert r['minutes'] == pytest.approx(700 / 60, abs=0.1)  # echte Fahrzeit, nicht die Strafzeit
+    assert r['line']['coordinates'][-1][0] < -8.0
+    assert r['minutes'] == pytest.approx(700 / 60, abs=0.1)
     assert r['fire_km'] > 5
 
 
@@ -130,14 +124,12 @@ def test_nur_der_weg_am_feuer_wird_trotzdem_gefunden_mit_abstand_angabe():
 
 
 def test_zu_langer_umweg_bleibt_begrenzt(monkeypatch):
-    # Der Weg nach Westen dauert 11,7 Minuten, erlaubt sind nur 10: dann bleibt der Weg am Feuer vorbei
     monkeypatch.setattr(graph, 'CUTOFF', 10 * 60)
     r = graph._route(netz_mit_zwei_ausgaengen(), (-8.0, 39.8), zonen_am_feuer())
     assert r['state'] == 'ok' and r['line']['coordinates'][-1][0] > -8.0
 
 
 def test_start_auch_an_benachbarter_kreuzung_statt_einbahn_rampe():
-    # Die nächste Kreuzung T ist eine Einbahn-Rampe zum Feuer hin, 67 m weiter nördlich liegt U mit freiem Weg nach Westen
     nodes = {'T': (-8.0, 39.8), 'F1': (-7.97, 39.8), 'F2': (-7.90, 39.8), 'U': (-8.0, 39.8006), 'W1': (-8.05, 39.8006)}
     ids = {k: i for i, k in enumerate(nodes)}
     edges = [('T', 'F1', 120, True), ('F1', 'F2', 200, False), ('U', 'W1', 600, False)]
@@ -151,7 +143,7 @@ def test_start_auch_an_benachbarter_kreuzung_statt_einbahn_rampe():
              6: box(-8.02, 39.78, -7.93, 39.82), 12: box(-8.02, 39.78, -7.93, 39.82)}
     r = graph._route(prep, (-8.0, 39.8), zones)
     assert r['state'] == 'ok'
-    assert r['line']['coordinates'][0][1] == pytest.approx(39.8006, abs=1e-4)  # Start an U
+    assert r['line']['coordinates'][0][1] == pytest.approx(39.8006, abs=1e-4)
     assert r['line']['coordinates'][-1][0] < -8.0 and r['fire_km'] > 2
 
 
@@ -164,7 +156,7 @@ def test_start_weit_von_jeder_kreuzung_nimmt_nur_die_naechste():
 def test_kacheln_um_eine_zone():
     t = graph.tiles_for((-8.2, 39.68, -7.99, 39.9))
     assert (-32, 159) in t and all(x in graph.land_tiles() for x in t)
-    assert len(t) > 9  # ca. 50 km Rand
+    assert len(t) > 9
 
 
 def test_kacheln_nur_festland():
@@ -173,7 +165,6 @@ def test_kacheln_nur_festland():
 
 
 def way(nodes, **tags):
-    # nodes = [(OSM-ID, lon, lat), ...]
     return [n for n, _, _ in nodes], [(lo, la) for _, lo, la in nodes], {'highway': 'tertiary', **tags}
 
 
@@ -204,7 +195,7 @@ def test_kanten_mit_fahrzeit():
         way([(10, -8.0, 39.8), (11, -7.99, 39.8)], maxspeed='50'),
         way([(11, -7.99, 39.8), (12, -7.98, 39.8)], oneway='yes')])
     assert a['nid'].tolist() == [10, 11, 12]
-    assert len(a['u']) == 3  # zwei Richtungen + eine Einbahn
+    assert len(a['u']) == 3
     meter = prepare_roads.meters((-8.0, 39.8), (-7.99, 39.8))
     assert a['t'][0] == pytest.approx(meter / (50 / 3.6), rel=1e-3)
 
@@ -218,7 +209,6 @@ def roads(tmp_path, monkeypatch):
 
 
 def test_dateien_werden_gelesen_und_verbunden(roads):
-    # Eine Straße über zwei Kacheln, der Knoten 12 liegt in beiden
     prepare_roads.save_tile((-32, 159), kachel([
         way([(10, -8.02, 39.8), (11, -8.01, 39.8), (12, -8.0, 39.8)])]))
     prepare_roads.save_tile((-32, 160), kachel([
@@ -231,7 +221,6 @@ def test_dateien_werden_gelesen_und_verbunden(roads):
 
 
 def test_doppelte_kanten_aus_ueberlappung_zaehlen_einmal(roads):
-    # Dieselbe Straße steht in zwei Kacheln, die Fahrzeit darf nicht doppelt zählen
     arr = kachel([way([(10, -8.02, 39.8), (11, -8.0, 39.8)])])
     prepare_roads.save_tile((-32, 159), arr)
     prepare_roads.save_tile((-32, 160), arr)
@@ -259,8 +248,8 @@ def test_osm_datei_wird_zu_kacheln_und_orten(roads, tmp_path, monkeypatch):
              20: (-7.995, 39.80, {'place': 'village', 'name': 'Serta'}),
              21: (-3.70, 40.41, {'place': 'town', 'name': 'Madrid'})}
     ways = {1: ([1, 2, 3, 4], {'highway': 'tertiary'}),
-            2: ([5, 6], {'highway': 'residential'}),  # nahe am Ort
-            3: ([7, 8], {'highway': 'residential'}),  # weit weg vom Ort
+            2: ([5, 6], {'highway': 'residential'}),
+            3: ([7, 8], {'highway': 'residential'}),
             4: ([9, 11], {'highway': 'tertiary', 'access': 'private'}),
             5: ([12, 13], {'highway': 'tertiary'}),  # Spanien
             6: ([1, 2], {'highway': 'footway'})}
@@ -268,13 +257,13 @@ def test_osm_datei_wird_zu_kacheln_und_orten(roads, tmp_path, monkeypatch):
     schreibe_pbf(pbf, nodes, ways)
     monkeypatch.setattr(places, 'PLACES_FILE', str(tmp_path / 'orte.json'))
     places._read.cache_clear()
-    assert prepare_roads.run(str(pbf)) == 8  # 3 + 1 Stücke, je in beide Richtungen
+    assert prepare_roads.run(str(pbf)) == 8
     assert [p['name'] for p in places.get_places()] == ['Serta']
     assert not graph.missing_tiles(sorted(graph.land_tiles()))
     prep = graph._prepare(((-32, 159),))
     assert prep['n'] == 6 and prep['csr'].nnz == 8
     zones = {0: box(-8.002, 39.798, -7.985, 39.802), 12: box(-8.002, 39.79, -7.985, 39.81)}
-    assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'dead_end'  # Nachbarkreuzung brennt schon
+    assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'dead_end'
     zones = {0: box(-8.002, 39.798, -7.998, 39.802), 12: box(-8.002, 39.79, -7.999, 39.81)}
     assert graph._route(prep, (-8.0, 39.8), zones)['state'] == 'ok'
     places._read.cache_clear()
@@ -303,7 +292,6 @@ def test_escape_ohne_feuer():
     assert graph.escape_route((LON, LAT), {}) == {'state': 'no_fire'}
 
 
-# Geschwindigkeit: ein Ausschnitt mit ca. 40.000 Kreuzungen, eine Route in unter 2 Sekunden
 def gitter_kacheln(step=0.005):
     xs = np.arange(-8.6, -7.4, step)
     ys = np.arange(39.4, 40.2, step)
@@ -328,7 +316,7 @@ def test_route_in_unter_zwei_sekunden(roads):
              6: box(-8.06, 39.74, -7.94, 39.86), 12: box(-8.1, 39.7, -7.9, 39.9)}
     graph._prepare.cache_clear()
     start = time.perf_counter()
-    r = graph.escape_route((-8.0, 39.8), zones)  # kalt: Dateien lesen, Graph bauen, rechnen
+    r = graph.escape_route((-8.0, 39.8), zones)
     kalt = time.perf_counter() - start
     assert r['state'] == 'ok', r
     start = time.perf_counter()
@@ -376,7 +364,6 @@ def fake_orte(monkeypatch, antworten, fehlend=()):
 
 def test_orte_bewertung(monkeypatch):
     def antwort(start, zones, tiles=None, cutoff=None):
-        # Nah: immer Sackgasse. Mitte: ok bis Stunde 3, bei Stunde 6 knapp
         if start[0] == -7.95:
             return {'state': 'dead_end'}
         n = len(zones)
@@ -415,7 +402,6 @@ def test_orte_ohne_ortsliste(monkeypatch):
 
 
 def test_orte_pruefen_jeden_brandbereich(monkeypatch):
-    # Zwei weit auseinander liegende Brände: Sertã und Mogadouro
     def z(x, y):
         return box(x - 0.1, y - 0.05, x + 0.1, y + 0.05)
     a, b = z(-8.0, 39.8), z(-6.5, 41.3)
@@ -532,7 +518,7 @@ def test_zonen_zwischenspeicher_aendert_nichts_und_spart_rechnung(monkeypatch):
         mit = [graph._route(prep, s, zones) for s in starts]
         mit_nochmal = [graph._route(prep, s, zones) for s in starts]
     assert mit == ohne and mit_nochmal == ohne
-    assert len(gerechnet) == 1  # alle zehn Routen teilen sich eine Rechnung
+    assert len(gerechnet) == 1
     assert graph._zone_cache == {'on': False, 'entry': None}
     graph._route(prep, starts[0], zones)
     assert len(gerechnet) == 2 and graph._zone_cache['entry'] is None

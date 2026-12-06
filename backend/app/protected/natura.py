@@ -20,7 +20,7 @@ def has_file():
 
 @functools.lru_cache(maxsize=1)
 def load():
-    # Datei einmal prüfen und im Speicher halten, kaputte Einträge werden übersprungen
+    # Datei laden
     with open(FILE, encoding='utf-8') as f:
         feats = json.load(f)['features']
     areas = []
@@ -49,7 +49,6 @@ def geojson():
 
 
 def at(lat, lon, near_km=10):
-    # Gebiete, in denen der Punkt liegt, und sonst das nächste Gebiet in der Nähe
     if not has_file():
         return None
     areas, tree, _ = load()
@@ -68,7 +67,6 @@ def at(lat, lon, near_km=10):
 
 
 def center(code):
-    # Ein Punkt mitten im Gebiet (Breite, Länge), None wenn es das Gebiet nicht gibt
     if not has_file():
         return None
     for a in load()[0]:
@@ -79,7 +77,6 @@ def center(code):
 
 
 def alerts(forecast):
-    # Pro Brandherd und Gebiet nur der früheste Zeitpunkt, an dem die mögliche Zone das Gebiet berührt
     if not has_file():
         return []
     areas, tree, _ = load()

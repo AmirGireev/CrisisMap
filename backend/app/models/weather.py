@@ -7,12 +7,10 @@ URL = 'https://api.open-meteo.com/v1/forecast'
 TTL = 1800
 _cache = {}
 _grid = None
-# Grobes Raster über Festland-Portugal für den Wind-Effekt auf der Karte
 GRID = [(lat, lon) for lat in (37.0, 38.0, 39.0, 40.0, 41.0, 42.0) for lon in (-9.2, -8.2, -7.2, -6.4)]
 
 
 def wind_forecast(lat, lon, hours=24):
-    # Pro Stunde (km/h, Grad), die Richtung ist die, AUS der der Wind kommt
     lat, lon = round(lat, 1), round(lon, 1)
     key = (lat, lon, hours)
     hit = _cache.get(key)
@@ -33,7 +31,6 @@ def wind_forecast(lat, lon, hours=24):
 
 
 def wind_grid():
-    # Aktueller Wind am Raster mit einer einzigen Abfrage: km/h und Grad, AUS der der Wind kommt
     global _grid
     if _grid and time.time() - _grid[0] < TTL:
         return _grid[1]
