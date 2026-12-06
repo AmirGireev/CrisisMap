@@ -76,7 +76,10 @@ function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onP
       {onPlace && (
         <button className={`${styles.plus} ${placing ? styles.plusOn : ''}`} onClick={onPlace} aria-pressed={placing}
           aria-label="Place test fires on the map" title="Place test fires (only visible to you)">
-          {placing ? '✓' : '+'}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={placing ? 'M2 6.5l2.8 2.8L10 3' : 'M6 1.5v9M1.5 6h9'} />
+          </svg>
         </button>
       )}
       <button className={`${styles.rowButton} ${styles.rowButtonEnd}`} onClick={onToggle} tabIndex={-1} aria-hidden="true">
