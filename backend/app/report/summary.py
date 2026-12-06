@@ -20,12 +20,10 @@ from app.routing import graph as routing, places, precompute
 from app.schema import Answer
 
 MAX_FIRES = 10
-MAX_AREAS = 15
 MAX_QUAKES = 10
 MAX_STORMS = 5
 MAX_WARNINGS = 10
 MAX_PINGS = 30
-PING_AREAS = 5
 NEAR_FIRE_KM = 25
 NEAR_QUAKE_KM = 100
 NEAR_AREA_KM = 10
@@ -88,7 +86,6 @@ TASKS = {
     'quakes': 'Do not explain the earthquake layer. Say how many earthquakes are listed and the strongest one '
               '(magnitude, where, how long ago). If none are listed, say there were none in the last 24 hours.',
     'wind': 'Say how windy it is and from which direction, and how that affects the spread of fires.',
-    'data': 'Say where the data comes from, how fresh it is and what its limits are.',
     'spot': 'Describe the chosen spot: the nearest town and how far away it is, whether it is currently in danger '
             'from wildfires, whether a protected area is there, and whether earthquakes, storms, heavy rain, '
             'temperature warnings or strong wind are a topic there. Mention only what is listed in the facts, with '
@@ -109,15 +106,15 @@ EVENT_FIRE_TASK = (' This is a wildfire: say where it burns and when it was dete
 SECTIONS = {
     'overview': ('fires', 'quakes', 'storms', 'floods', 'temperature'),
     'fires': ('fires',), 'storms': ('storms',), 'floods': ('floods',), 'temperature': ('temperature',),
-    'quakes': ('quakes',), 'wind': ('wind',), 'data': (), 'spot': ()}
+    'quakes': ('quakes',), 'wind': ('wind',), 'spot': ()}
 SPOT_PARTS = {
     'overview': ('village', 'fires', 'protected', 'quakes', 'storms', 'floods', 'temperature'),
     'fires': ('village', 'fires', 'protected', 'route'), 'storms': ('storms',), 'floods': ('floods',),
-    'temperature': ('temperature',), 'quakes': ('quakes',), 'wind': ('wind',), 'data': (),
+    'temperature': ('temperature',), 'quakes': ('quakes',), 'wind': ('wind',),
     'spot': ('village', 'fires', 'protected', 'quakes', 'storms', 'floods', 'temperature', 'wind')}
 EVENT_TYPE = {'fires': 'fire', 'storms': 'storm', 'floods': 'flood', 'temperature': 'temperature',
               'quakes': 'earthquake'}
-NO_PING = {'overview', 'wind', 'data', 'spot'}
+NO_PING = {'overview', 'wind', 'spot'}
 NEEDS_FORECAST = {'overview', 'fires', 'spot'}
 LEVEL_RANK = {'red': 3, 'orange': 2, 'yellow': 1}
 
@@ -142,12 +139,10 @@ ABOUT = {
     'floods': 'IPMA heavy rain warnings of level orange (heavy rain) or red (flood level). They are warnings for a '
               'district, not confirmed floods.',
     'temperature': 'IPMA heat and cold warnings of level orange or red for a district.',
-    'sources': 'NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000, updated about every 15 minutes.',
     'emergency_number': 112}
 TOPIC_ABOUT = {
     'overview': ('coverage',), 'fires': ('fires', 'villages', 'protected_areas'), 'storms': ('storms',),
     'floods': ('floods',), 'temperature': ('temperature',), 'quakes': ('earthquakes',), 'wind': ('wind',),
-    'data': ('coverage', 'sources', 'fires', 'earthquakes', 'storms', 'floods', 'temperature'),
     'spot': ('coverage',)}
 ROUTE_STATES = {'ok': 'route found', 'safe': 'spot is outside all forecast fire zones',
                 'dead_end': 'no safe route', 'no_roads': 'no road nearby',
@@ -542,7 +537,7 @@ def _spot(topic, lat, lon, now, points, forecast, zones, warnings, pings, tests=
     return s
 
 
-def _event_fire(row, points, forecast, warn, now, pings, tests=()):
+def _event_fire(row, points, forecast, warn, now, pings):
     near = places.nearest_place(row['lat'], row['lon'])
     test = row.get('source') == 'Test'
     out = {'type': 'wildfire', 'near_village': gemini._name(near['name']) if near else None}
@@ -601,10 +596,16 @@ def _event_other(row, now, pings):
     return out
 
 
-def _event_details(row, points, forecast, warn, now, pings, tests=()):
+def _event_details(row, points, forecast, warn, now, pings):
     if row['type'] == 'fire':
-        return _event_fire(row, points, forecast, warn, now, pings, tests)
+        return _event_fire(row, points, forecast, warn, now, pings)
     return _event_other(row, now, pings)
+
+
+def _route_zones(forecast, extra):
+    if extra:
+        return services.zones_from(forecast)
+    return precompute.current_zones() or services.zones_from(forecast)
 
 
 def build(topic, spot=None, extra=(), event=None):
@@ -647,10 +648,9 @@ def build(topic, spot=None, extra=(), event=None):
     if 'wind' in parts and not spot:
         facts['wind'] = _wind_overview()
     if detail:
-        facts['selected_event'] = _event_details(event, points, forecast, warn, now, pings, extra)
+        facts['selected_event'] = _event_details(event, points, forecast, warn, now, pings)
     elif spot:
-        zones = (services.zones_from(forecast) if extra else precompute.current_zones() or services.zones_from(forecast)) \
-            if 'route' in SPOT_PARTS[topic] and not event else []
+        zones = _route_zones(forecast, extra) if 'route' in SPOT_PARTS[topic] and not event else []
         facts['selected_spot'] = _spot(topic, spot[0], spot[1], now, points, forecast, zones,
                                        warn() if 'village' in SPOT_PARTS[topic] else {}, spot_pings, extra,
                                        route=not event)
@@ -723,7 +723,11 @@ def summarize(req):
     facts, focus = build(req.topic, spot, extra, event)
     facts_json = json.dumps(facts, sort_keys=True, ensure_ascii=False)
     tests = sorted((p['lat'], p['lon']) for p in extra)
-    mode = 'event' if 'selected_event' in facts else 'spot' if 'selected_spot' in facts else None
+    mode = None
+    if 'selected_event' in facts:
+        mode = 'event'
+    elif 'selected_spot' in facts:
+        mode = 'spot'
     key = hashlib.sha256(json.dumps([req.topic, facts_json, tests, mode]).encode()).hexdigest()
     with _cache_lock:
         hit = _cache.get(key)
@@ -735,7 +739,7 @@ def summarize(req):
     except Exception as e:
         print('Gemini nicht erreichbar -', type(e).__name__, str(e)[:400])
         return Answer(text=why(e), source='fallback', focus=focus).model_dump()
-    text = gemini._check_ai(raw, facts_json, force_estimate=False)
+    text = gemini._check_ai(raw, facts_json)
     if not text:
         print('Gemini-Antwort verworfen')
         return Answer(text=REJECTED, source='fallback', focus=focus).model_dump()

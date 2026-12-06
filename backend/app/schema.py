@@ -97,12 +97,6 @@ class PlaceWarning(Strict):
     estimate: Literal[True] = True
 
 
-class Report(Strict):
-    text: str = Field(max_length=1200)
-    source: Literal['ai', 'fallback']
-    estimate: Literal[True] = True
-
-
 class Focus(Strict):
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
@@ -121,8 +115,7 @@ class TestPoint(Strict):
 
 
 class SummaryRequest(Strict):
-    model_config = ConfigDict(extra='forbid')
-    topic: Literal['overview', 'fires', 'storms', 'floods', 'temperature', 'quakes', 'wind', 'data', 'spot']
+    topic: Literal['overview', 'fires', 'storms', 'floods', 'temperature', 'quakes', 'wind', 'spot']
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     points: list[TestPoint] = Field(default_factory=list, max_length=5)

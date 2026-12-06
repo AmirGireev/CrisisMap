@@ -26,7 +26,7 @@ setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url)
 
 type LngLat = { lng: number; lat: number };
 const PICK_RADIUS = 12;
-type EventProps = { type: string; severity: number; ts: string; valid_until: string; source: string;
+type EventProps = { type: string; severity: number; ts: string; source: string;
   props: unknown; near: unknown; ended_ts?: string; minor?: boolean; id?: string };
 type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
 
@@ -145,7 +145,11 @@ function textEl(tag: string, content: string, className?: string): HTMLElement {
 
 const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude' };
 
-const quakeLevel = (mag: number) => (mag < 2 ? 'yellow' : mag <= 4 ? 'orange' : 'red');
+function quakeLevel(mag: number): string {
+  if (mag < 2) return 'yellow';
+  if (mag <= 4) return 'orange';
+  return 'red';
+}
 
 function eventLabel(p: EventProps, lat: number, lon: number): string {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
@@ -489,10 +493,9 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
 const testPoints = (list: TestFire[]) => list.map(({ lat, lon }) => ({ lat, lon }));
 
 function testFeature(t: TestFire): FireFeature {
-  const start = Date.parse(t.at);
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
-    properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, valid_until: new Date(start + 24 * 3_600_000).toISOString(),
-      source: 'Test fire, only visible to you', props: { test: true }, near: null, life: 0, ageH: 0 } } as FireFeature;
+    properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, source: 'Test fire, only visible to you',
+      props: { test: true }, near: null, life: 0, ageH: 0 } } as FireFeature;
 }
 
 function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
@@ -508,7 +511,7 @@ function toItem(f: RawEvent, ended: boolean): EventItem {
   const props = (p.props ?? {}) as Record<string, unknown>;
   const storm = hasStormInfo(p.type) ? stormInfo(props, lat, lon) : null;
   return { id: String(p.id), type: String(p.type), lon, lat, severity: Number(p.severity), ts: String(p.ts),
-    valid_until: String(p.valid_until), near: (p.near ?? null) as EventItem['near'],
+    near: (p.near ?? null) as EventItem['near'],
     place: storm ? storm.title : (placeName(props) ?? ''), detail: storm?.strength,
     ended: ended ? String(p.ended_ts) : undefined };
 }

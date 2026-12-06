@@ -188,7 +188,6 @@ function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: num
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
   const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);
-  const nowMs = p.now;
   const [info, setInfo] = useState(false);
   const [listed, setListed] = useState<string | null>(null);
 
@@ -249,7 +248,7 @@ export default function LayerPanel(p: Props) {
               <div className={`${styles.scale} ${styles.scaleTimes}`}>
                 {HOUR_LABELS.map((l, i) => (
                   <span key={l} className={i === p.hourIdx ? styles.scaleOn : undefined}>
-                    {l}<small>{clockTime(nowMs + HOURS[i] * 3_600_000)}</small>
+                    {l}<small>{clockTime(p.now + HOURS[i] * 3_600_000)}</small>
                   </span>
                 ))}
               </div>
@@ -335,7 +334,7 @@ export default function LayerPanel(p: Props) {
           <div className={styles.info}>
             <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
             <div>Estimates only. Not an official warning: follow the fire service and civil protection.</div>
-            <div>Data: NASA FIRMS, USGS, GDACS, IPMA, Open-Meteo, OpenStreetMap, EEA Natura 2000. AI text: Google Gemini.</div>
+            <div>Data: NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, Natura 2000. AI text: Google Gemini.</div>
           </div>
         )}
         <button className={styles.infoButton} onClick={() => setInfo(!info)} aria-expanded={info}>

@@ -57,12 +57,6 @@ export interface PlaceWarning {
   estimate: true;
 }
 
-export interface Report {
-  text: string;
-  source: 'ai' | 'fallback';
-  estimate: true;
-}
-
 export interface Focus {
   lat: number;
   lon: number;

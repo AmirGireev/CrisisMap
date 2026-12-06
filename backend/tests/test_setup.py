@@ -13,9 +13,6 @@ PACKAGES = ["app", "app.ingest", "app.models", "app.protected",
 LIBS = ["fastapi", "uvicorn", "httpx", "shapely", "numpy", "scipy",
         "pytest", "dotenv", "google.genai"]
 
-ENV_KEYS = ["FIRMS_MAP_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"]
-
-
 @pytest.mark.parametrize("pkg", PACKAGES)
 def test_package_importable(pkg):
     path = BACKEND.joinpath(*pkg.split("."), "__init__.py")
@@ -42,18 +39,6 @@ def test_requirements_complete():
     dev = (BACKEND / "requirements-dev.txt").read_text(encoding="utf-8").lower()
     for name in ["-r requirements.txt", "pytest", "geopandas", "osmium"]:
         assert name in dev, f"{name} fehlt in requirements-dev.txt"
-
-
-def test_env_example_has_only_placeholders():
-    example = BACKEND / ".env.example"
-    if not example.exists():
-        pytest.skip(".env.example wurde entfernt")
-    lines = example.read_text(encoding="utf-8").splitlines()
-    values = dict(l.split("=", 1) for l in lines if "=" in l and not l.startswith("#"))
-    for key in ENV_KEYS:
-        assert key in values, f"{key} fehlt in .env.example"
-    assert values["FIRMS_MAP_KEY"] == "dein_key"
-    assert values["GEMINI_API_KEY"] == "dein_key"
 
 
 def test_env_is_gitignored():

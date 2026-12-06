@@ -1,14 +1,12 @@
 # Rechnet Prognose, Schutzgebiets-Alarme und Orts-Warnungen für die aktuelle Lage und für ein Was-wäre-wenn mit anderem Wind.
 import time
 
-from app import db, services, testfires
+from app import services, testfires
 from app.protected import natura
-from app.report import gemini
 from app.routing import precompute
 
 CACHE_TTL = 300
 CACHE_SIZE = 16
-SIM_WITH_REPORT = False
 SIM_PLACES = 10
 _cache = {}
 
@@ -29,16 +27,6 @@ def _view(s):
     return {'zones': services.to_geojson(s['forecast']), 'alerts': s['alerts'], 'warnings': s['warnings']}
 
 
-def current_report():
-    points = db.list_events('fire')
-    s = situation(points, warnings=precompute.warnings())
-    return gemini.report(gemini.facts(points, s['forecast'], s['alerts'], s['warnings']))
-
-
-def _scenario(speed, turn):
-    return {'speed_factor': speed, 'turn_deg': turn} if (speed, turn) != (1.0, 0.0) else None
-
-
 def quick(speed, turn, extra=()):
     # Schneller Teil
     points = testfires.all_points(list(extra))
@@ -50,7 +38,7 @@ def quick(speed, turn, extra=()):
         return {'state': 'unavailable'}
     before = situation(points, warnings=computing if extra else precompute.warnings())
     return {'state': 'ok', 'params': {'speed_factor': speed, 'turn_deg': turn},
-            'before': _view(before), 'after': _view(after), 'report': None}
+            'before': _view(before), 'after': _view(after)}
 
 
 def simulate(speed, turn, extra=()):
@@ -67,9 +55,7 @@ def simulate(speed, turn, extra=()):
         return {'state': 'unavailable'}
     before = situation(points, warnings=testfires.warnings(list(extra)) if extra else precompute.warnings())
     out = {'state': 'ok', 'params': {'speed_factor': speed, 'turn_deg': turn},
-           'before': _view(before), 'after': _view(after),
-           'report': gemini.report(gemini.facts(points, after['forecast'], after['alerts'], after['warnings'],
-                                                _scenario(speed, turn))) if SIM_WITH_REPORT else None}
+           'before': _view(before), 'after': _view(after)}
     if len(_cache) >= CACHE_SIZE:
         _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
     _cache[key] = (time.time(), out)

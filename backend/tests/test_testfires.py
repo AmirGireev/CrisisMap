@@ -167,7 +167,7 @@ def test_assistent_ort_nahe_testbrand(natura, tmp_db, monkeypatch):
 
 
 def test_assistent_antwort_enthaelt_testbrand_hinweis(natura, tmp_db, monkeypatch):
-    from app.report import gemini, summary
+    from app.report import summary
     monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
     seen = {}
 

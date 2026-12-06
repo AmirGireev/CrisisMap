@@ -58,7 +58,7 @@ export function replayLabel(hoursAgo: number, now: number): string {
 }
 
 export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;
-  valid_until: string; near: { name: string; km: number } | null; place: string; detail?: string; ended?: string };
+  near: { name: string; km: number } | null; place: string; detail?: string; ended?: string };
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
   newest: string; severity: number; detail?: string; ended?: string };
 
@@ -155,7 +155,7 @@ export const DEFAULT_ON: Toggles = {
 };
 
 export type WarningsResult = { state: string; places: Place[] };
-export type SimView = { zones: { features: object[] }; alerts: ProtectedAlert[]; warnings: WarningsResult };
+type SimView = { zones: { features: object[] }; warnings: WarningsResult };
 export type SimResult = { state: string; params: { speed_factor: number; turn_deg: number };
   before: SimView; after: SimView };
 

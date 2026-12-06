@@ -8,7 +8,6 @@ from shapely.prepared import prep
 
 BBOX_LAND = (-9.6, 36.9, -6.1, 42.2)
 BBOX_SEA = (-13.0, 35.0, -5.5, 43.0)
-CENTER = (-8.0, 39.6)
 WORLD = (-180.0, -85.06, 180.0, 85.06)
 
 DATA = os.path.join(os.path.dirname(__file__), '..', 'data')

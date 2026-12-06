@@ -26,7 +26,7 @@ def zones(extra):
 
 
 def warnings(extra):
-    # Nur eine Rechnung gleichzeitig
+    # Eine Rechnung gleichzeitig
     points = all_points(extra)
     key = (tuple(sorted((p['lat'], p['lon']) for p in extra)), tuple(sorted(p['id'] for p in points if 'id' in p)))
     with _lock:

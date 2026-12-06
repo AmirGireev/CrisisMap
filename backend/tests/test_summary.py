@@ -304,7 +304,7 @@ def test_routenfehler_gibt_nicht_verfuegbar(lage, monkeypatch):
 
 def test_route_wird_nur_bei_waldbraenden_und_ort_gerechnet(lage, monkeypatch):
     monkeypatch.setattr(summary.routing, 'escape_route', lambda *a: pytest.fail('Route nicht nötig'))
-    for topic in ('wind', 'quakes', 'storms', 'floods', 'temperature', 'overview', 'data', 'spot'):
+    for topic in ('wind', 'quakes', 'storms', 'floods', 'temperature', 'overview', 'spot'):
         assert 'escape_route' not in summary.build_facts(topic, SPOT_FIRE)['selected_spot']
     ereignis = lage.get_event('f1')
     assert 'selected_spot' not in summary.build_facts('fires', event=ereignis)
@@ -519,7 +519,7 @@ def test_limit_vergisst_nach_einer_minute(monkeypatch):
     {}, {'topic': 'weather'}, {'topic': ''}, {'topic': 5}, {'topic': 'spot'}, {'topic': 'wind', 'lat': 39.8},
     {'topic': 'wind', 'lon': -8.0}, {'topic': 'spot', 'lat': 99, 'lon': -8}, {'topic': 'spot', 'lat': 39, 'lon': -181},
     {'topic': 'fires', 'extra': 1}, {'topic': 'fires', 'question': 'hi'}, {'topic': 'spot', 'lat': 'NaN', 'lon': 1},
-    {'topic': 'protected'}, {'topic': 'escape'}, {'topic': 'fires', 'event_id': ''}, {'topic': 'fires', 'event_id': 'x' * 201},
+    {'topic': 'protected'}, {'topic': 'escape'}, {'topic': 'data'}, {'topic': 'fires', 'event_id': ''}, {'topic': 'fires', 'event_id': 'x' * 201},
     {'topic': 'fires', 'event_id': 'f1', 'lat': 39.8, 'lon': -8.0}])
 def test_endpunkt_prueft_eingaben(tmp_db, body):
     assert TestClient(app).post('/summary', json=body).status_code == 422
@@ -577,8 +577,8 @@ def test_ping_punkte_pro_thema(lage):
     assert pings('floods') == [{'lat': 41.2, 'lon': -8.6}] and pings('temperature') == [{'lat': 37.0, 'lon': -7.9}]
 
 
-def test_kein_ping_fuer_uebersicht_wind_daten_und_ort(lage):
-    for topic in ('overview', 'wind', 'data'):
+def test_kein_ping_fuer_uebersicht_wind_und_ort(lage):
+    for topic in ('overview', 'wind'):
         assert pings(topic) == []
     assert pings('spot', SPOT_FIRE) == []
 
@@ -624,7 +624,6 @@ def test_beendete_stuerme_werden_24_stunden_gemerkt(tmp_db):
     finally:
         tmp_db.now = tmp
     assert tmp_db.load_result('storm_history')[1] == []
-
 
 
 def test_ereignis_brand_hat_details(lage, monkeypatch):

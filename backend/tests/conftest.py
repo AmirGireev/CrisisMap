@@ -57,5 +57,5 @@ class Resp:
 
 @pytest.fixture(autouse=True)
 def _kein_postgres(monkeypatch):
-    # Tests laufen nie gegen die echte Datenbank
+    # Nie echte Datenbank
     monkeypatch.delenv('DATABASE_URL', raising=False)

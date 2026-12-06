@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
 from app.ingest import ipma, quakes, run as run_mod
 from tests.conftest import Resp, make_event
 

@@ -1,9 +1,9 @@
 // Hilfen für schönere Prognose-Zonen: weicher Verlauf nach innen und gestrichelte Umrisse je Zeitpunkt.
 type Geo = { type: string; coordinates: unknown };
 type Feature = { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> };
-export type Collection = { type: 'FeatureCollection'; features: Feature[] };
+type Collection = { type: 'FeatureCollection'; features: Feature[] };
 
-export function exteriorRing(g: Geo): number[][] {
+function exteriorRing(g: Geo): number[][] {
   return g.type === 'Polygon' ? (g.coordinates as number[][][])[0] : (g.coordinates as number[][][][])[0][0];
 }
 

@@ -6,7 +6,7 @@ import styles from './SummaryPanel.module.css';
 import { AI_STORAGE_KEY, API, EVENT_TOPIC, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
-type Topic = { id: string; label: string; desc: string; icon: string; tint?: [string, string, string?]; fixed?: string };
+type Topic = { id: string; label: string; desc: string; icon: string; tint: [string, string, string?]; fixed?: string };
 type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean; fixed?: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
@@ -315,8 +315,8 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
                 {g.topics.map((t) => (
                   <button key={t.id} className={`${styles.topic} ${(event && active !== 'data' ? EVENT_TOPIC[event.type] : active) === t.id ? styles.topicActive : ''}`}
                     onClick={() => (t.fixed ? showFixed(t) : load(t, spot, event))}
-                    style={t.tint ? ({ '--c': t.tint[0], ...(t.tint[1] ? { '--rgb': t.tint[1] } : {}),
-                      ...(t.tint[2] ? { '--ibg': t.tint[2] } : {}) } as CSSProperties) : undefined}
+                    style={{ '--c': t.tint[0], '--rgb': t.tint[1],
+                      ...(t.tint[2] ? { '--ibg': t.tint[2] } : {}) } as CSSProperties}
                     disabled={(!aiOn && !t.fixed) || (event !== null && g.title === 'Hazards' && EVENT_TOPIC[event.type] !== t.id)}>
                     <span className={styles.topicIcon}><Icon name={t.icon} size={16} /></span>
                     <span className={styles.topicText}>

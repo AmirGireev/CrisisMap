@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, services
+from app import services
 from app.main import app
 from app.models import weather
 from app.routing import places

@@ -38,12 +38,6 @@ def land_tiles():
         if box(ix * TILE, iy * TILE, (ix + 1) * TILE, (iy + 1) * TILE).intersects(land))
 
 
-def tile_bbox(t, overlap=0.0):
-    ix, iy = t
-    return (ix * TILE - overlap, iy * TILE - overlap, (ix + 1) * TILE + overlap,
-            (iy + 1) * TILE + overlap)
-
-
 def tiles_for(bounds):
     w, s, e, n = bounds
     bw, bs, be, bn = BBOX_LAND
@@ -63,10 +57,6 @@ def tile_path(t):
 
 def missing_tiles(tiles):
     return [t for t in tiles if not os.path.exists(tile_path(t))]
-
-
-def roads_available():
-    return os.path.isdir(ROADS_DIR) and any(f.endswith('.npz') for f in os.listdir(ROADS_DIR))
 
 
 @functools.lru_cache(maxsize=1)

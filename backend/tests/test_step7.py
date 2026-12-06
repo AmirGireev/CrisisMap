@@ -270,7 +270,6 @@ def test_osm_datei_wird_zu_kacheln_und_orten(roads, tmp_path, monkeypatch):
 
 
 def test_ohne_strassendateien_klare_meldung(roads):
-    assert not graph.roads_available()
     r = graph.escape_route((LON, LAT), zones_east())
     assert r == {'state': 'unavailable'}
 
@@ -297,7 +296,8 @@ def gitter_kacheln(step=0.005):
     ys = np.arange(39.4, 40.2, step)
     nx_, ny_ = len(xs), len(ys)
     for t in graph.tiles_for((-8.1, 39.7, -7.9, 39.9)):
-        w, s, e, n = graph.tile_bbox(t, 0.01)
+        w, s = t[0] * graph.TILE - 0.01, t[1] * graph.TILE - 0.01
+        e, n = w + graph.TILE + 0.02, s + graph.TILE + 0.02
         ix = np.where((xs >= w) & (xs <= e))[0]
         iy = np.where((ys >= s) & (ys <= n))[0]
         if len(ix) < 2 or len(iy) < 2:

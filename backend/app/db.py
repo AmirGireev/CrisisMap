@@ -52,7 +52,7 @@ def _pg_pool(url):
 
 
 class _Pg:
-    # Gleiche Aufrufe wie bei SQLite
+    # Wie SQLite
     def __init__(self, c):
         self.c = c
 
@@ -96,7 +96,7 @@ def _init_pg(c):
 def init():
     url = _url()
     if url:
-        # Nur einmal pro Start
+        # Einmal pro Start
         if url in _ready:
             return
         with _init_lock:

@@ -1,4 +1,4 @@
-# Startpunkt der API mit /health, /ingest, /events, /forecast, /forecast/test, /escape/test, /warnings/test, /protected, /protected-alerts, /escape, /warnings, /report, /simulate und /summary.
+# Startpunkt der API mit /health, /ingest, /events, /events/ended, /status, /forecast, /wind, /forecast/test, /escape/test, /warnings/test, /protected, /protected-alerts, /escape, /warnings, /simulate und /summary.
 import asyncio
 import json
 import os
@@ -180,15 +180,6 @@ def warnings_test(body: TestFiresRequest):
 @app.get('/warnings')
 def warnings():
     return precompute.warnings()
-
-
-@app.get('/report')
-def report():
-    try:
-        return simulation.current_report()
-    except Exception as e:
-        print('Lagebericht fehlgeschlagen -', type(e).__name__, e)
-        return {'text': 'The situation report is currently unavailable.', 'source': 'fallback', 'estimate': True}
 
 
 # Simulations-Sperre

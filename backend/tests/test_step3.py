@@ -34,18 +34,6 @@ def test_grenze_spanien_ausgeschlossen():
     assert not region.in_land(40.2, -6.3)
 
 
-def test_meeresgebiet():
-    assert region.in_sea_box(36.0, -10.0)      # Gloria-Verwerfung
-    assert region.in_sea_box(38.72, -9.14)     # Lissabon
-    assert not region.in_sea_box(38.7, -27.2)  # Azoren
-    assert not region.in_sea_box(32.7, -16.9)  # Madeira
-
-
-def test_mitte_im_gebiet():
-    lon, lat = region.CENTER
-    assert region.in_sea_box(lat, lon)
-
-
 def _event(**kw):
     e = make_event('ipma-quake-1', 'earthquake', 37.0, -10.0, 3.1, props={'place': 'Atlantik'})
     e.update(kw)

@@ -28,7 +28,11 @@ function state(p: Props): { label: string; dot: string } {
 }
 
 const when = (hours: number) => (hours === 0 ? 'now' : `within ${hours} h`);
-const heat = (hours: number) => (hours <= 3 ? styles.hot : hours <= 6 ? styles.warm : styles.mild);
+function heat(hours: number): string {
+  if (hours <= 3) return styles.hot;
+  if (hours <= 6) return styles.warm;
+  return styles.mild;
+}
 
 function AlertCard({ alerts }: { alerts: ProtectedAlert[] }) {
   const [open, setOpen] = useState(false);
