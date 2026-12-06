@@ -510,7 +510,6 @@ export default function HazardMap() {
   const [zoneWind, setZoneWind] = useState<{ hours: number; kmh: number; from: number }[]>([]);
   const [protectedInfo, setProtectedInfo] = useState<ProtectedInfo | null>(null);
   const [route, setRoute] = useState<RouteInfo | null>(null);
-  const [emptyDismissed, setEmptyDismissed] = useState(false);
   const [mapObj, setMapObj] = useState<MapLibreMap | null>(null);
   const [windSources, setWindSources] = useState<WindSource[]>([]);
   const [windGrid, setWindGrid] = useState<WindSource[]>([]);
@@ -956,9 +955,7 @@ export default function HazardMap() {
       <StatusBar counts={counts} reachable={reachable} lastCheck={lastCheck} stale={stale}
         alert={alertSummary(alerts)} />
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
-      <MapCards noFires={reachable === true && (counts.fire ?? 0) === 0 && !emptyDismissed}
-        lastCheck={lastCheck} stale={stale} onDismissEmpty={() => setEmptyDismissed(true)}
-        route={route} onClearRoute={clearRoute} />
+      <MapCards route={route} onClearRoute={clearRoute} />
       <SummaryPanel spot={summarySpot} picking={summaryPicking} onFocus={setFocusPoints}
         onPick={() => setSummaryPicking(!summaryPicking)} onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }} />
       <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}

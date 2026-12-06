@@ -1,12 +1,8 @@
-// Kleine Karten unten links: Hinweis bei keinem Brand und die Zusammenfassung der Fluchtroute.
+// Kleine Karte unten links mit der Zusammenfassung der Fluchtroute.
 import styles from './MapCards.module.css';
-import { clockTime, describeEscape, minutesText, type RouteInfo } from './mapConfig';
+import { describeEscape, minutesText, type RouteInfo } from './mapConfig';
 
 type Props = {
-  noFires: boolean;
-  lastCheck: string | null;
-  stale: boolean;
-  onDismissEmpty: () => void;
   route: RouteInfo | null;
   onClearRoute: () => void;
 };
@@ -46,19 +42,6 @@ export default function MapCards(p: Props) {
   return (
     <div className={styles.stack}>
       {p.route && <RouteCard route={p.route} onClear={p.onClearRoute} />}
-      {p.noFires && (
-        <div className={styles.card} role="status">
-          <div className={styles.head}>
-            <strong>No active wildfires in Portugal right now</strong>
-            <button className={styles.link} onClick={p.onDismissEmpty} aria-label="Dismiss">Close</button>
-          </div>
-          <div>
-            {p.lastCheck ? `Satellite data checked at ${clockTime(p.lastCheck)}, updated about every 15 min.`
-              : 'Waiting for the first data update.'}
-          </div>
-          {p.stale && <div className={styles.warn}>This data is older than 30 min and may be outdated.</div>}
-        </div>
-      )}
     </div>
   );
 }
