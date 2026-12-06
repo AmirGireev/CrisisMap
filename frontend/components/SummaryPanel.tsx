@@ -6,7 +6,7 @@ import styles from './SummaryPanel.module.css';
 import { AI_STORAGE_KEY, API, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
-type Topic = { id: string; label: string; desc: string; icon: string };
+type Topic = { id: string; label: string; desc: string; icon: string; tint?: [string, string] };
 type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
@@ -28,11 +28,11 @@ const MIN_H = 180;
 const EDGES: Edge[] = ['n', 'w', 'e', 'nw', 'ne'];
 const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] = [
   { title: 'Hazards', color: '#ff6b6b', rgb: '255, 107, 107', topics: [
-    { id: 'fires', label: 'Wildfires', desc: 'Fires, villages, protected areas', icon: 'fire' },
-    { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm' },
-    { id: 'floods', label: 'Floods', desc: 'Heavy rain and flood alerts', icon: 'flood' },
-    { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature' },
-    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake' },
+    { id: 'fires', label: 'Wildfires', desc: 'Fires, villages, protected areas', icon: 'fire', tint: ['#e8590c', '232, 89, 12'] },
+    { id: 'storms', label: 'Storms', desc: 'Active storm alerts', icon: 'storm', tint: ['#9775fa', '151, 117, 250'] },
+    { id: 'floods', label: 'Floods', desc: 'Heavy rain and flood alerts', icon: 'flood', tint: ['#0ca5b0', '12, 165, 176'] },
+    { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature', tint: ['#f59f00', '245, 159, 0'] },
+    { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#339af0', '51, 154, 240'] },
   ] },
   { title: 'General', color: '#ffd43b', rgb: '255, 212, 59', topics: [
     { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group' },
@@ -285,7 +285,10 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
                 {g.topics.map((t) => (
                   <button key={t.id} className={`${styles.topic} ${active === t.id ? styles.topicActive : ''}`}
                     onClick={() => load(t, spot, event)} disabled={!aiOn}>
-                    <span className={styles.topicIcon}><Icon name={t.icon} size={16} /></span>
+                    <span className={styles.topicIcon}
+                      style={t.tint ? ({ '--c': t.tint[0], '--rgb': t.tint[1] } as CSSProperties) : undefined}>
+                      <Icon name={t.icon} size={16} />
+                    </span>
                     <span className={styles.topicText}>
                       <span className={styles.topicLabel}>{t.label}</span>
                       <span className={styles.topicDesc}>{t.desc}</span>
