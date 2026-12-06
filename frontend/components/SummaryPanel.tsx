@@ -6,8 +6,8 @@ import styles from './SummaryPanel.module.css';
 import { AI_STORAGE_KEY, API, EVENT_TOPIC, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
 import type { Answer, Focus } from '../lib/hazardModel';
 
-type Topic = { id: string; label: string; desc: string; icon: string; tint?: [string, string] };
-type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean };
+type Topic = { id: string; label: string; desc: string; icon: string; tint?: [string, string, string?]; fixed?: string };
+type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean; fixed?: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
 type Props = {
@@ -22,6 +22,10 @@ type Props = {
   testFires: TestFire[];
 };
 
+const DATA_TEXT = 'Live data comes from NASA FIRMS (wildfires), IPMA (earthquakes and warnings for storms, heavy rain, heat and '
+  + 'cold), GDACS (tropical storms) and Open-Meteo (wind). Protected areas are from Natura 2000, roads and places from '
+  + 'OpenStreetMap. The data updates about every 15 minutes and covers mainland Portugal and the sea in front of it. '
+  + 'Forecasts, protected area alerts and AI texts are estimates, not official warnings.';
 const DETAIL = new Set(['fires', 'storms', 'floods', 'temperature', 'quakes']);
 const MIN_W = 340;
 const MIN_H = 180;
@@ -34,10 +38,10 @@ const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] =
     { id: 'temperature', label: 'Temperature', desc: 'Heat and cold warnings', icon: 'temperature', tint: ['#f59f00', '245, 159, 0'] },
     { id: 'quakes', label: 'Earthquakes', desc: 'Recent earthquakes', icon: 'quake', tint: ['#b07a45', '176, 122, 69'] },
   ] },
-  { title: 'General', color: '#748ffc', rgb: '116, 143, 252', topics: [
-    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group', tint: ['#339af0', '173, 181, 189'] },
-    { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind', tint: ['#8ce99a', '173, 181, 189'] },
-    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc', tint: ['#f8f9fa', '173, 181, 189'] },
+  { title: 'General', color: '#e6cf94', rgb: '230, 207, 148', topics: [
+    { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group', tint: ['#339af0', '51, 154, 240', '173, 181, 189'] },
+    { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind', tint: ['#8ce99a', '140, 233, 154', '173, 181, 189'] },
+    { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc', fixed: DATA_TEXT, tint: ['#f8f9fa', '248, 249, 250', '173, 181, 189'] },
   ] },
 ];
 
@@ -117,6 +121,15 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     const timer = setTimeout(() => setGuard(false), 600);
     return () => clearTimeout(timer);
   }, [guard]);
+
+  const showFixed = (topic: Topic) => {
+    pending.current?.abort();
+    setBusy(null);
+    setActive(topic.id);
+    setOpen(false);
+    onFocus([]);
+    setResult({ title: topic.label, text: topic.fixed ?? '', scoped: false, ok: true, tests: false, hint: false, fixed: true });
+  };
 
   const clearResult = useCallback(() => {
     pending.current?.abort();
@@ -205,7 +218,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     );
   }
 
-  if (!open && aiOn && (busy || result)) {
+  if (!open && (busy || result)) {
     const reopen = () => {
       clearResult();
       setOpen(true);
@@ -216,7 +229,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
           <button className={styles.joinedBar} onClick={reopen} aria-expanded={false}>
             <Icon name="spark" size={16} />
             <span className={styles.barText}>AI Assistant</span>
-            <span className={`${styles.state} ${styles.stateOn}`}>On</span>
+            <span className={`${styles.state} ${aiOn ? styles.stateOn : ''}`}>{aiOn ? 'On' : 'Off'}</span>
           </button>
           <button className={styles.textCard} aria-live="polite" title="Click to open the AI Assistant"
             onClick={reopen}>
@@ -224,8 +237,9 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
               ? <span className={styles.working}>Writing summary...</span>
               : <span className={result?.ok ? styles.text : styles.error}>{result?.text}</span>}
             <span className={styles.cardNote}>
-              AI-generated from estimated values{result?.tests ? ' (includes your test fires)' : ''}.
-              {result?.hint ? ' Choose an event on the map for details.' : ''} Click to open the AI Assistant.
+              {result?.fixed ? 'Click to open the AI Assistant.' : <>
+                AI-generated from estimated values{result?.tests ? ' (includes your test fires)' : ''}.
+                {result?.hint ? ' Choose an event on the map for details.' : ''} Click to open the AI Assistant.</>}
             </span>
           </button>
         </div>
@@ -278,12 +292,12 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
               <strong>{event ? 'Event chosen' : spot ? 'Spot chosen' : 'Ask about a place or event'}</strong>
               <span>
                 {event ? event.label : spot ? `${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}`
-                  : 'Click a place or an event on the map to get details.'}
+                  : 'Click a place or event for details.'}
               </span>
             </div>
             {(spot || event) && <button className={styles.link} onClick={clearSelection}>Remove</button>}
             <button className={styles.spotButton} onClick={onPick} disabled={!aiOn}>
-              {spot || event ? 'Choose another' : 'Choose a spot or event on the map'}
+              {spot || event ? 'Choose another' : 'Choose a spot or event'}
             </button>
           </div>
 
@@ -292,10 +306,11 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
               <section key={g.title} className={styles.group} style={{ '--c': g.color, '--rgb': g.rgb } as CSSProperties}>
                 <h3 className={styles.groupTitle}>{g.title}</h3>
                 {g.topics.map((t) => (
-                  <button key={t.id} className={`${styles.topic} ${active === t.id ? styles.topicActive : ''}`}
-                    onClick={() => load(t, spot, event)}
-                    style={t.tint ? ({ '--c': t.tint[0], '--rgb': t.tint[1] } as CSSProperties) : undefined}
-                    disabled={!aiOn || (event !== null && g.title === 'Hazards' && EVENT_TOPIC[event.type] !== t.id)}>
+                  <button key={t.id} className={`${styles.topic} ${(event && active !== 'data' ? EVENT_TOPIC[event.type] : active) === t.id ? styles.topicActive : ''}`}
+                    onClick={() => (t.fixed ? showFixed(t) : load(t, spot, event))}
+                    style={t.tint ? ({ '--c': t.tint[0], ...(t.tint[1] ? { '--rgb': t.tint[1] } : {}),
+                      ...(t.tint[2] ? { '--ibg': t.tint[2] } : {}) } as CSSProperties) : undefined}
+                    disabled={(!aiOn && !t.fixed) || (event !== null && g.title === 'Hazards' && EVENT_TOPIC[event.type] !== t.id)}>
                     <span className={styles.topicIcon}><Icon name={t.icon} size={16} /></span>
                     <span className={styles.topicText}>
                       <span className={styles.topicLabel}>{t.label}</span>

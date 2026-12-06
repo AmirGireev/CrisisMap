@@ -357,6 +357,12 @@
   font-size: 11.5px;
 }
 
+.spotText span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .spotText strong {
   color: #fff;
   font-size: 13px;
@@ -439,7 +445,7 @@
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: rgba(var(--rgb), 0.2);
+  background: rgba(var(--ibg, var(--rgb)), 0.2);
   color: var(--c);
 }
 
