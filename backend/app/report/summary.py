@@ -544,8 +544,12 @@ def _spot(topic, lat, lon, now, points, forecast, zones, warnings, pings, tests=
 
 def _event_fire(row, points, forecast, warn, now, pings, tests=()):
     near = places.nearest_place(row['lat'], row['lon'])
-    out = {'type': 'wildfire', 'near_village': gemini._name(near['name']) if near else None,
-           'detected_hours_ago': _hours_ago(row['ts'], now)}
+    test = row.get('source') == 'Test'
+    out = {'type': 'wildfire', 'near_village': gemini._name(near['name']) if near else None}
+    if test:
+        out['is_test_fire'] = True
+    else:
+        out['detected_hours_ago'] = _hours_ago(row['ts'], now)
     pings.append((row['lat'], row['lon']))
     here = Point(row['lon'], row['lat'])
     cl = next((c for c in fire_clusters(points) if c['hull'].intersects(here)), None)
@@ -553,9 +557,10 @@ def _event_fire(row, points, forecast, warn, now, pings, tests=()):
         return {**out, 'still_active': False,
                 'note': 'This hotspot is no longer shown as an active fire, so there is no forecast.'}
     last = _hours_ago(cl['last_ts'], now)
-    out.update(still_active=True, hotspots_in_this_fire=cl['hotspots'], total_power_mw=round(cl['frp']),
-               first_detected_hours_ago=_hours_ago(cl['first_ts'], now), latest_detection_hours_ago=last,
-               still_detected_recently=_recent(last))
+    out.update(still_active=True, hotspots_in_this_fire=cl['hotspots'], total_power_mw=round(cl['frp']))
+    if not test:
+        out.update(first_detected_hours_ago=_hours_ago(cl['first_ts'], now), latest_detection_hours_ago=last,
+                   still_detected_recently=_recent(last))
     out.update(_fire_forecast(cl['id'], forecast))
     mine = [z for z in forecast if z['cluster'] == cl['id']]
     if mine:
@@ -699,11 +704,21 @@ def _prompt(topic, facts_json, mode=None):
     return f'TASK:\n{task}\n\nFACTS (JSON):\n{facts_json}'
 
 
+def _test_event(extra, index):
+    if index >= len(extra):
+        return None
+    p = extra[index]
+    return {'id': 'test', 'type': 'fire', 'lat': p['lat'], 'lon': p['lon'], 'severity': p['severity'],
+            'ts': p['ts'], 'valid_until': p['ts'], 'source': 'Test', 'props': '{}', 'minor': 0, 'ended_ts': None}
+
+
 def summarize(req):
     spot = (req.lat, req.lon) if req.lat is not None else None
     extra = testfires.extra_points(req.points)
     event = db.get_event(req.event_id) if req.event_id else None
-    if req.event_id and event is None:
+    if req.test_index is not None:
+        event = _test_event(extra, req.test_index)
+    if (req.event_id or req.test_index is not None) and event is None:
         return Answer(text=GONE, source='fallback').model_dump()
     facts, focus = build(req.topic, spot, extra, event)
     facts_json = json.dumps(facts, sort_keys=True, ensure_ascii=False)

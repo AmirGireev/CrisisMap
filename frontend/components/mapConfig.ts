@@ -111,7 +111,7 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
 }
 
 export const AI_STORAGE_KEY = 'crismap-ai';
-export type AiEvent = { id: string; type: string; label: string; lng: number; lat: number };
+export type AiEvent = { id: string; type: string; label: string; lng: number; lat: number; test?: boolean };
 export const EVENT_TOPIC: Record<string, string> = {
   fire: 'fires', earthquake: 'quakes', storm: 'storms', flood: 'floods', temperature: 'temperature' };
 

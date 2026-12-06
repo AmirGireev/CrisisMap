@@ -181,3 +181,33 @@ def test_assistent_antwort_enthaelt_testbrand_hinweis(natura, tmp_db, monkeypatc
     assert '"test_fires"' in seen['contents'] and 'simulated test fire' in seen['system']
     assert r['focus']
     assert TestClient(app).post('/summary', json={'topic': 'fires', 'points': [{'lat': LAT, 'lon': LON}] * 6}).status_code == 422
+
+
+def test_assistent_testbrand_als_ereignis(natura, tmp_db, monkeypatch):
+    from app import testfires
+    from app.report import summary
+    from app.routing import places
+    testfires._cache.clear()
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    monkeypatch.setattr(places, 'check_places', fake_places([]))
+    ex = extra((LAT, LON))
+    f = summary.build_facts('fires', extra=ex, event=summary._test_event(ex, 0))
+    e = f['selected_event']
+    assert e['is_test_fire'] is True and e['still_active'] is True
+    assert 'detected_hours_ago' not in e and 'first_detected_hours_ago' not in e
+    assert 'wildfires' not in f and e['protected_areas_total'] >= 1
+    assert summary._test_event(ex, 3) is None
+
+
+def test_assistent_testbrand_ereignis_anfrage(natura, tmp_db, monkeypatch):
+    from app.report import summary
+    monkeypatch.setattr(services, 'wind_forecast', lambda a, b, h: winds())
+    monkeypatch.setattr(summary, '_generate', lambda s, c: 'One simulated test fire is burning.')
+    summary._cache.clear()
+    pts = [{'lat': LAT, 'lon': LON}]
+    c = TestClient(app)
+    assert c.post('/summary', json={'topic': 'fires', 'points': pts, 'test_index': 0}).json()['source'] == 'ai'
+    assert c.post('/summary', json={'topic': 'fires', 'points': pts, 'test_index': 1}).status_code == 422
+    assert c.post('/summary', json={'topic': 'fires', 'test_index': 0}).status_code == 422
+    assert c.post('/summary', json={'topic': 'fires', 'points': pts, 'test_index': 0, 'event_id': 'x'}).status_code == 422
+    assert c.post('/summary', json={'topic': 'fires', 'points': pts, 'test_index': 0, 'lat': 39, 'lon': -8}).status_code == 422

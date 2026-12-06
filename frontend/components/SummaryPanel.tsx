@@ -68,12 +68,19 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     setOpen(false);
     onFocus([]);
     const tests = testRef.current.map(({ lat, lon }) => ({ lat, lon }));
+    const testIndex = ev?.test ? testRef.current.findIndex((t) => t.id === ev.id) : -1;
     const show = (text: string, ok: boolean) => setResult({ title: topic.label, text, scoped: at !== null || ev !== null,
       ok, tests: tests.length > 0, hint: DETAIL.has(topic.id) && ev === null });
+    if (ev?.test && testIndex < 0) {
+      show('That event is no longer on the map.', false);
+      setBusy(null);
+      return;
+    }
     try {
       const res = await fetch(`${API}/summary`, { method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: topic.id, ...(ev ? { event_id: ev.id } : at ? { lat: at.lat, lon: at.lng } : {}),
+        body: JSON.stringify({ topic: topic.id,
+          ...(ev?.test ? { test_index: testIndex } : ev ? { event_id: ev.id } : at ? { lat: at.lat, lon: at.lng } : {}),
           ...(tests.length ? { points: tests } : {}) }) });
       if (res.status === 429) {
         show('Too many requests. Please wait a moment.', false);

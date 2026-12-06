@@ -17,6 +17,8 @@ services:
         value: "1"
       - key: WILDGUARD_DB
         value: /tmp/wildguard.db
+      - key: DATABASE_URL
+        sync: false
       - key: FIRMS_MAP_KEY
         sync: false
       - key: GEMINI_API_KEY

@@ -127,9 +127,12 @@ class SummaryRequest(Strict):
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     points: list[TestPoint] = Field(default_factory=list, max_length=5)
     event_id: str | None = Field(default=None, min_length=1, max_length=200)
+    test_index: int | None = Field(default=None, ge=0, le=4)
 
     @model_validator(mode='after')
     def _spot(self):
+        if self.test_index is not None and (self.event_id or self.lat is not None or self.test_index >= len(self.points)):
+            raise ValueError('Testbrand braucht points und weder Ort noch Ereignis')
         if (self.lat is None) != (self.lon is None):
             raise ValueError('lat und lon nur zusammen')
         if self.event_id and self.lat is not None:

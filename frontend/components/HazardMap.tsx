@@ -171,9 +171,15 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onAsk?:
   const quake = p.type === 'earthquake';
   const mag = Number(p.severity);
 
-  if (extra.test === true) {
+  const isTest = extra.test === true;
+  const ask = onAsk && p.id && aiEnabled()
+    ? { label: 'Ask AI about this', run: () => onAsk({ id: p.id as string, type: p.type,
+      label: isTest ? 'Test fire' : eventLabel(p, lngLat.lat, lngLat.lng), lng: lngLat.lng, lat: lngLat.lat,
+      ...(isTest ? { test: true } : {}) }) }
+    : undefined;
+  if (isTest) {
     showPopup(map, lngLat, { accent, title: 'Test fire', sub: 'Only visible to you, gone on reload', tag: 'Test',
-      note: 'Not a real fire.' });
+      note: 'Not a real fire.', action: ask });
     return;
   }
   const endedAt = typeof p.ended_ts === 'string' && !isOneOff(p.type) ? p.ended_ts : null;
@@ -182,10 +188,6 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onAsk?:
     : [['Detected', timeAgo(p.ts)], ['Time', fullTime(p.ts)]];
   if (typeof near.km === 'number') rows.push([`Distance to ${near.name}`, `${near.km} km`]);
   rows.push(['Source', String(p.source)]);
-  const ask = onAsk && p.id && aiEnabled()
-    ? { label: 'Ask AI about this', run: () => onAsk({ id: p.id as string, type: p.type, label: eventLabel(p, lngLat.lat, lngLat.lng),
-      lng: lngLat.lng, lat: lngLat.lat }) }
-    : undefined;
   showPopup(map, lngLat, {
     accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined, action: ask,
     tag: endedAt ? 'Ended' : p.minor ? 'Minor' : undefined,
@@ -753,9 +755,10 @@ export default function HazardMap() {
           const hitProps = hit?.properties as EventProps | undefined;
           const [hx, hy] = hit ? (hit.geometry as unknown as { coordinates: number[] }).coordinates : [0, 0];
           const test = hit !== undefined && asObject(hitProps?.props).test === true;
-          const spot = hit && test ? { lng: hx, lat: hy } : { lng: e.lngLat.lng, lat: e.lngLat.lat };
-          const chosen: AiEvent | null = hit && hitProps?.id && !test
-            ? { id: hitProps.id, type: hitProps.type, label: eventLabel(hitProps, hy, hx), lng: hx, lat: hy } : null;
+          const spot = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+          const chosen: AiEvent | null = hit && hitProps?.id
+            ? { id: hitProps.id, type: hitProps.type, label: test ? 'Test fire' : eventLabel(hitProps, hy, hx),
+              lng: hx, lat: hy, ...(test ? { test: true } : {}) } : null;
           const done = () => {
             setSummaryEvent(chosen);
             setSummarySpot(chosen ? null : spot);

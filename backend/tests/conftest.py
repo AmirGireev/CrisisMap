@@ -53,3 +53,9 @@ class Resp:
     def raise_for_status(self):
         if self.status >= 400:
             raise httpx.HTTPStatusError('x', request=None, response=None)
+
+
+@pytest.fixture(autouse=True)
+def _kein_postgres(monkeypatch):
+    # Tests laufen nie gegen die echte Datenbank
+    monkeypatch.delenv('DATABASE_URL', raising=False)
