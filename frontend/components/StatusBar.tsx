@@ -6,6 +6,7 @@ import styles from './StatusBar.module.css';
 import { EVENT_TYPES, clockTime } from './mapConfig';
 import type { ProtectedAlert } from '../lib/hazardModel';
 
+// Singular und Plural
 const NOUN: Record<string, [string, string]> = {
   fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['flood', 'floods'],
   temperature: ['temperature', 'temperature'],
@@ -19,6 +20,7 @@ type Props = {
   alerts: ProtectedAlert[];
 };
 
+// Status bestimmen
 function state(p: Props): { label: string; dot: string } {
   if (p.reachable === null) return { label: 'Loading', dot: styles.dot };
   if (!p.reachable) return { label: 'Offline', dot: `${styles.dot} ${styles.dotBad}` };
@@ -34,6 +36,7 @@ function heat(hours: number): string {
   return styles.mild;
 }
 
+// Schutzgebiets-Hinweis
 function AlertCard({ alerts }: { alerts: ProtectedAlert[] }) {
   const [open, setOpen] = useState(false);
   const first = alerts[0];
@@ -71,6 +74,7 @@ function AlertCard({ alerts }: { alerts: ProtectedAlert[] }) {
   );
 }
 
+// Statusleiste
 export default function StatusBar(p: Props) {
   const { label, dot } = state(p);
   return (

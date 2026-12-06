@@ -82,6 +82,7 @@ def init():
     _ready.add(url)
 
 
+# Neu gesehen = aktiv
 UPSERT_EVENT = ('INSERT INTO events (id, type, lat, lon, severity, ts, valid_until, source, props, minor) '
                 'VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO UPDATE SET type=excluded.type, '
                 'lat=excluded.lat, lon=excluded.lon, severity=excluded.severity, ts=excluded.ts, '
@@ -102,6 +103,7 @@ def upsert(events):
     return len(rows)
 
 
+# Nach 7 Tagen löschen
 def purge_expired():
     init()
     t = now()
@@ -159,6 +161,7 @@ def list_events(type=None, minor=False):
         return c.execute(q + ' ORDER BY ts', args).fetchall()
 
 
+# Rückblick
 def list_ended(type=None, minor=False):
     init()
     t = now()

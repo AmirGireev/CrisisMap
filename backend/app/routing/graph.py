@@ -15,6 +15,7 @@ from app.region import BBOX_LAND
 
 DATA = os.path.join(os.path.dirname(__file__), '..', '..', 'data')
 ROADS_DIR = os.environ.get('ROADS_DIR') or os.path.join(DATA, 'roads')
+# Kachel und Ausschnitt
 TILE = 0.25
 PAD = float(os.environ.get('ROUTE_PAD') or 0.3)
 MAX_SNAP_KM = 3
@@ -38,6 +39,7 @@ def land_tiles():
         if box(ix * TILE, iy * TILE, (ix + 1) * TILE, (iy + 1) * TILE).intersects(land))
 
 
+# Kacheln im Ausschnitt
 def tiles_for(bounds):
     w, s, e, n = bounds
     bw, bs, be, bn = BBOX_LAND
@@ -88,6 +90,7 @@ def _prepare(tiles):
     return make_prep(xy[:, 0], xy[:, 1], u[keep], v[keep], t[keep])
 
 
+# Straßen als Matrix
 def make_prep(xs, ys, u, v, t):
     n = len(xs)
     csr = csr_matrix((np.asarray(t, dtype=np.float64),
@@ -185,6 +188,7 @@ def _zone_data(prep, zones):
     return e
 
 
+# Beste Route
 def _route(prep, start, zones, cutoff=None):
     xs, ys, n, csr, row = prep['xs'], prep['ys'], prep['n'], prep['csr'], prep['row']
     cutoff = cutoff or CUTOFF
@@ -192,6 +196,7 @@ def _route(prep, start, zones, cutoff=None):
     s = int(starts[np.argmin(meters)])
     if meters.min() / 1000 > MAX_SNAP_KM:
         return {'state': 'no_roads'}
+    # Kleinste und größte Zone
     hmin, hmax = min(zones), max(zones)
     z = _zone_data(prep, zones)
     inside, t_hit, mult, gone = z['inside'], z['t_hit'], z['mult'], z['gone']
@@ -213,8 +218,10 @@ def _route(prep, start, zones, cutoff=None):
     graph = csr_matrix((np.concatenate([data, access * mult[starts]]),
                         np.concatenate([csr.indices, starts]),
                         np.append(csr.indptr, csr.indptr[-1] + len(starts))), shape=(n + 1, n + 1))
+    # Kürzeste Wege
     dist, pred = dijkstra(graph, directed=True, indices=n, return_predecessors=True,
                           limit=cutoff * float(mult.max()))
+    # Mögliche Ziele
     cand = np.where(~inside[hmax] & ~gone & np.isfinite(dist[:n]))[0]
     if len(cand) > MAX_TARGETS:
         cand = np.sort(cand[np.argpartition(dist[cand], MAX_TARGETS - 1)[:MAX_TARGETS]])
@@ -222,6 +229,7 @@ def _route(prep, start, zones, cutoff=None):
         nodes = _path(pred, target, n)
         real = access[starts == nodes[0]][0] + _real_times(csr, nodes)
         margin = t_hit[nodes] - real
+        # Rechtzeitig draußen
         if real[-1] <= cutoff and np.all(margin >= 0):
             finite = margin[np.isfinite(margin)]
             coords = [(float(xs[i]), float(ys[i])) for i in nodes]
@@ -236,6 +244,7 @@ def parts_of(geom):
     return list(geom.geoms) if hasattr(geom, 'geoms') else [geom]
 
 
+# Einstieg
 def escape_route(start, zones, tiles=None, cutoff=None):
     if not zones:
         return {'state': 'no_fire'}

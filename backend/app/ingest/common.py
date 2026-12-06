@@ -13,6 +13,7 @@ def clean(value, limit=120):
     return _CONTROL.sub(' ', str(value))[:limit].strip()
 
 
+# Ungültige verwerfen
 def build(**kw):
     try:
         return Event(**kw)

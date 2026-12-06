@@ -20,6 +20,7 @@ def warnings_for(points, zones, now=None, max_places=None):
     return places.check_places(zones, now or db.now())
 
 
+# Alles vorrechnen
 def run():
     points = db.list_events('fire')
     zones = services.zones_from(services.build_forecast(points))
@@ -29,6 +30,7 @@ def run():
     return warnings
 
 
+# Nur frische
 def _fresh(key):
     r = db.load_result(key)
     if r and (db.now() - r[0]).total_seconds() < MAX_AGE_MIN * 60:
@@ -52,6 +54,7 @@ def _background():
         _lock.release()
 
 
+# Fertige Warnungen
 def warnings():
     stored = _fresh('warnings')
     if stored is not None:

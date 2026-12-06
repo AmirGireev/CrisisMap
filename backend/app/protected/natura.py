@@ -23,6 +23,7 @@ def load():
     # Datei laden
     with open(FILE, encoding='utf-8') as f:
         feats = json.load(f)['features']
+    # Gebiete einlesen
     areas = []
     for ft in feats:
         try:
@@ -37,6 +38,7 @@ def load():
                           'type': str(p.get('SITETYPE') or '')[:10], 'geom': geom})
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
+    # Schneller Suchbaum
     tree = STRtree([a['geom'] for a in areas])
     geojson = {'type': 'FeatureCollection', 'features': [
         {'type': 'Feature', 'geometry': mapping(a['geom']),
@@ -48,6 +50,7 @@ def geojson():
     return load()[2]
 
 
+# Gebiet am Ort
 def at(lat, lon, near_km=10):
     if not has_file():
         return None
@@ -76,6 +79,7 @@ def center(code):
     return None
 
 
+# Früheste Stunde
 def alerts(forecast):
     if not has_file():
         return []

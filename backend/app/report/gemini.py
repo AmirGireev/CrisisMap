@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+# Grenzen für KI-Text
 MAX_SENTENCES = 6
 MAX_CHARS = 900
 TIMEOUT_MS = 20_000
@@ -32,6 +33,7 @@ def _local_time(iso):
         return None
 
 
+# Früheste je Gebiet
 def earliest_alerts(alerts):
     first = {}
     for a in alerts:
@@ -58,6 +60,7 @@ def _check_ai(text, facts_json):
     text = re.sub(r'\s+', ' ', text).strip()
     if not text or re.search(r'https?:|www\.', text, re.I):
         return None
+    # Nur bekannte Zahlen
     known = _numbers(facts_json)
     for x in _numbers(text):
         if not any(abs(x - k) <= max(0.5, 0.05 * k) for k in known):
@@ -76,6 +79,7 @@ def _ask(client, model, system, contents, max_tokens):
     return r.text
 
 
+# Hauptmodell, dann Ersatz
 def call_gemini(system, contents, max_tokens=1024):
     key = (os.environ.get('GEMINI_API_KEY') or '').strip()
     if not key or key == 'dein_key':

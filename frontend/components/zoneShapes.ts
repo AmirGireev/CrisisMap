@@ -7,11 +7,13 @@ function exteriorRing(g: Geo): number[][] {
   return g.type === 'Polygon' ? (g.coordinates as number[][][])[0] : (g.coordinates as number[][][][])[0][0];
 }
 
+// Mittelpunkt
 export function centroid(g: Geo): [number, number] {
   const ring = exteriorRing(g);
   return [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length];
 }
 
+// Form skalieren
 function scaleGeometry(g: Geo, k: number): Geo {
   const [cx, cy] = centroid(g);
   const scale = (ring: number[][]) => ring.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
@@ -19,6 +21,7 @@ function scaleGeometry(g: Geo, k: number): Geo {
   return { type: 'MultiPolygon', coordinates: (g.coordinates as number[][][][]).map((poly) => poly.map(scale)) };
 }
 
+// Kern und Umriss
 export function withExtras(zones: Collection): { zones: Collection; outlines: Collection } {
   const features = [...zones.features];
   const outlines: Feature[] = [];

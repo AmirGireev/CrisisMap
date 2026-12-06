@@ -17,6 +17,7 @@ def _utc(text):
 
 def fetch(now=None):
     now = now or datetime.now(timezone.utc)
+    # Letzte 14 Tage
     params = {'eventlist': 'TC', 'alertlevel': 'Green;Orange;Red',
               'fromdate': (now - timedelta(days=14)).strftime('%Y-%m-%d'),
               'todate': (now + timedelta(days=1)).strftime('%Y-%m-%d')}
@@ -26,6 +27,7 @@ def fetch(now=None):
     for f in r.json().get('features', []):
         try:
             p = f['properties']
+            # Nur aktive
             if str(p.get('iscurrent')).lower() != 'true' or p.get('eventtype') != 'TC':
                 continue
             lon, lat = f['geometry']['coordinates'][:2]
@@ -39,6 +41,7 @@ def fetch(now=None):
                               'alert': clean(p.get('alertlevel', ''), 10)})
         except (KeyError, TypeError, ValueError, IndexError):
             continue
+        # Nur Portugal-Gebiet
         if ev and in_sea_box(lat, lon):
             out.append(ev)
     return out

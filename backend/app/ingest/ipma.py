@@ -13,11 +13,13 @@ AREAS_URL = 'https://api.ipma.pt/open-data/distrits-islands.json'
 SOURCE = 'IPMA'
 VALID = timedelta(hours=3)
 TZ = ZoneInfo('Europe/Lisbon')
+# Warnarten
 KINDS = {'Vento': ('wind', 'storm', 'Winter storm'),
          'Agitação Marítima': ('sea', 'storm', 'Winter storm'),
          'Precipitação': ('flood', 'flood', 'Heavy rain'),
          'Tempo Quente': ('heat', 'temperature', 'Heat warning'),
          'Tempo Frio': ('cold', 'temperature', 'Cold warning')}
+# Stufen
 LEVELS = {'yellow': 3.0, 'orange': 6.0, 'red': 9.0}
 RED_LABEL = {'flood': 'Flood'}
 AREAS_TTL = 86400
@@ -47,6 +49,7 @@ def local_time(text):
     return datetime.fromisoformat(text).replace(tzinfo=TZ).astimezone(timezone.utc)
 
 
+# Aktive Warnungen
 def fetch(now=None):
     now = now or datetime.now(timezone.utc)
     r = httpx.get(WARNINGS_URL, timeout=30)
@@ -61,6 +64,7 @@ def fetch(now=None):
             if not kind or level not in LEVELS or not area:
                 continue
             start, end = local_time(w['startTime']), local_time(w['endTime'])
+            # Nur laufende
             if not start <= now < end:
                 continue
             lat, lon, local = area
@@ -69,6 +73,7 @@ def fetch(now=None):
                        props={'kind': RED_LABEL.get(kind[0], kind[2]) if level == 'red' else kind[2], 'place': local, 'alert': level.capitalize()}, minor=level == 'yellow')
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+        # Höhere Stufe gewinnt
         if ev and in_sea_box(lat, lon) and (ev.id not in out or ev.severity > out[ev.id].severity):
             out[ev.id] = ev
     return list(out.values())

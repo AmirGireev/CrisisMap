@@ -16,6 +16,7 @@ def _job():
 
 
 def start():
+    # Nur einer gleichzeitig
     if not _lock.acquire(blocking=False):
         return False
     threading.Thread(target=_job, daemon=True).start()

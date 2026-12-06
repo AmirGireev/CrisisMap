@@ -24,6 +24,7 @@ def fetch(now=None):
         try:
             mag, lat, lon = float(q['magnitud']), float(q['lat']), float(q['lon'])
             ts = ipma.local_time(q['time'])
+            # Zu schwach oder alt
             if mag < MIN_MAG or ts < now - WINDOW or ts > now + timedelta(hours=1):
                 continue
             props = {'place': clean(q.get('obsRegion') or '', 60)}

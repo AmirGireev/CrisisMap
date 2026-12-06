@@ -29,9 +29,11 @@ def remember_ended_storms(active_ids, source=None):
     db.save_result('storm_history', kept)
 
 
+# Alle Quellen
 def run():
     db.init()
     counts = {}
+    # Einzeln absichern
     for src in (quakes, firms, gdacs, ipma):
         name = src.__name__.rsplit('.', 1)[-1]
         try:
@@ -45,10 +47,12 @@ def run():
         except Exception as e:
             counts[name] = None
             print('Fehler bei', name, '-', type(e).__name__, e)
+    # Aufräumen
     counts['abgelaufen_entfernt'] = db.purge_expired()
     print('Gespeichert:', counts)
     db.save_result('ingest', counts)
     try:
+        # Vorberechnen
         counts['warnungen'] = precompute.run()['state']
     except Exception as e:
         counts['warnungen'] = None

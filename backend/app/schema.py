@@ -9,10 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MAX_PROPS_CHARS = 2000
 
 
+# Keine Extra-Felder
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
 
+# Ein Ereignis
 class Event(Strict):
     id: str = Field(min_length=1, max_length=200)
     type: Literal['fire', 'earthquake', 'storm', 'flood', 'temperature']
@@ -51,6 +53,7 @@ class Event(Strict):
         return self
 
 
+# Prognose-Zone
 class Zone(Strict):
     cluster: str = Field(max_length=100)
     hours: int = Field(ge=0, le=48)
@@ -114,6 +117,7 @@ class TestPoint(Strict):
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
 
+# Anfrage an den Assistenten
 class SummaryRequest(Strict):
     topic: Literal['overview', 'fires', 'storms', 'floods', 'temperature', 'quakes', 'wind', 'spot']
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
@@ -152,6 +156,7 @@ class EscapeTestRequest(Strict):
     points: list[TestPoint] = Field(min_length=1, max_length=5)
 
 
+# Gesamter Datenvertrag
 class HazardModel(Strict):
     events: list[Event] = Field(default_factory=list)
     zones: list[Zone] = Field(default_factory=list)

@@ -25,13 +25,16 @@ import type { Focus, ProtectedAlert } from '../lib/hazardModel';
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
 
 type LngLat = { lng: number; lat: number };
+// Klick-Radius
 const PICK_RADIUS = 12;
 type EventProps = { type: string; severity: number; ts: string; source: string;
   props: unknown; near: unknown; ended_ts?: string; minor?: boolean; id?: string };
 type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
 
+// Ebenen-Namen
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
 const RAW_SUFFIXES = ['raw', 'rawglow', 'rawpulse'];
+// Frische Punkte
 const FRESH = ['<', ['coalesce', ['get', 'life'], 1], 0.5];
 const IS_LINE = ['==', ['geometry-type'], 'LineString'];
 const IS_POINT = ['==', ['geometry-type'], 'Point'];
@@ -65,6 +68,7 @@ type PopSpec = { accent: string; title: string; sub?: string; tag?: string; big?
 
 const LEVEL_COLOR: Record<string, string> = { yellow: '#ffd43b', orange: '#ff922b', red: '#ff6b6b' };
 
+// Klick-Fenster bauen
 function popupBox(s: PopSpec): HTMLElement {
   const box = document.createElement('div');
   box.className = 'cm-pop';
@@ -151,6 +155,7 @@ function quakeLevel(mag: number): string {
   return 'red';
 }
 
+// Name fürs Ereignis
 function eventLabel(p: EventProps, lat: number, lon: number): string {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
   const extra = asObject(p.props);
@@ -163,6 +168,7 @@ function eventLabel(p: EventProps, lat: number, lon: number): string {
   return typeof near.name === 'string' ? `${t?.short ?? 'Event'} near ${near.name}` : (t?.short ?? 'Event');
 }
 
+// Ereignis-Fenster
 function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps, onAsk?: (ev: AiEvent) => void) {
   const t = EVENT_TYPES.find((x) => x.id === p.type);
   const extra = asObject(p.props);
@@ -208,6 +214,7 @@ async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {
     zoom: Math.min(zoom + 0.5, 12) });
 }
 
+// Kamera begrenzen
 function limitCamera(map: MapLibreMap) {
   map.on('move', () => {
     const c = map.getCenter();
@@ -289,6 +296,7 @@ function addArrowImage(map: MapLibreMap) {
   map.addImage('route-arrow', g.getImageData(0, 0, 28, 28), { pixelRatio: 2 });
 }
 
+// Zusatz-Ebenen
 function addOverlayLayers(map: MapLibreMap) {
   addHatchImage(map);
   addArrowImage(map);
@@ -451,6 +459,7 @@ function startPing(map: MapLibreMap): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
+// Puls-Animation
 function startPulse(map: MapLibreMap): () => void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
   const ids = EVENT_TYPES.flatMap((t) => [evId(t, 'pulse'), evId(t, 'rawpulse')]);
@@ -470,6 +479,7 @@ function startPulse(map: MapLibreMap): () => void {
   return () => cancelAnimationFrame(raf);
 }
 
+// Fließende Route
 function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     map.setLayoutProperty('route-dash', 'visibility', 'none');
@@ -492,6 +502,7 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
 
 const testPoints = (list: TestFire[]) => list.map(({ lat, lon }) => ({ lat, lon }));
 
+// Test-Brand als Punkt
 function testFeature(t: TestFire): FireFeature {
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
     properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, source: 'Test fire, only visible to you',
@@ -518,6 +529,7 @@ function toItem(f: RawEvent, ended: boolean): EventItem {
 
 const minorQuery = (minor: boolean) => (minor ? '?minor=true' : '');
 
+// Ereignisse holen
 async function loadEvents(map: MapLibreMap, minor: boolean):
   Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
   const res = await fetch(`${API}/events${minorQuery(minor)}`);
@@ -527,6 +539,7 @@ async function loadEvents(map: MapLibreMap, minor: boolean):
   const counts: Record<string, number> = {};
   const items: EventItem[] = [];
   let fires: FireFeature[] = [];
+  // Alter und Haltbarkeit
   const nowMs = Date.now();
   for (const t of EVENT_TYPES) {
     const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
@@ -563,6 +576,7 @@ async function loadEnded(map: MapLibreMap, minor: boolean): Promise<EventItem[]>
   return feats.map((f) => toItem(f, true));
 }
 
+// Hauptkomponente
 export default function HazardMap() {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -603,10 +617,12 @@ export default function HazardMap() {
   const testRef = useRef<TestFire[]>([]);
   const minorRef = useRef(false);
   const reloadRef = useRef<(() => void) | null>(null);
+  // Setz-Modus
   const placeOn = placing && !summaryPicking && testFires.length < MAX_TEST_FIRES;
   const placingRef = useRef(false);
   const replayAgo = on.replay ? REPLAY_HOURS - replayStep : 0;
   const simActive = on.sim && simResult?.state === 'ok';
+  // Schalter mit Abhängigkeiten
   const set = (key: keyof Toggles, value: boolean) => {
     setOn((s) => ({ ...s, [key]: value }));
     if (key === 'escape' && !value) setRoute(null);
@@ -739,12 +755,14 @@ export default function HazardMap() {
       const clusterLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'cluster'), endedId(t, 'cluster')]);
       const pointLayers = EVENT_TYPES.flatMap((t) => [evId(t, 'point'), evId(t, 'raw'), endedId(t, 'point'), endedId(t, 'raw')]);
       map.on('click', async (e) => {
+        // Test-Brand setzen
         if (placingRef.current) {
           const fire = { id: `test-${Date.now()}`, lon: e.lngLat.lng, lat: e.lngLat.lat, at: new Date().toISOString() };
           setTestFires((list) => (list.length >= MAX_TEST_FIRES ? list : [...list, fire]));
           setPlacing(false);
           return;
         }
+        // Auswahl für Assistent
         if (summaryPickRef.current) {
           const clusters = featuresAt(map, e.point, clusterLayers);
           if (clusters.length) {
@@ -774,11 +792,13 @@ export default function HazardMap() {
           }
           return;
         }
+        // Gruppe aufzoomen
         const cluster = featuresAt(map, e.point, clusterLayers);
         if (cluster.length) {
           await zoomIntoCluster(map, cluster[0]);
           return;
         }
+        // Orts-Fenster
         const place = featuresAt(map, e.point, ['places']);
         if (place.length) {
           const p = place[0].properties as Place;
@@ -786,12 +806,14 @@ export default function HazardMap() {
             sub: PLACE_LABEL[p.level] ?? p.level, lead: leaveText(p), note: 'Not an official warning.' });
           return;
         }
+        // Fluchtroute
         if (escapeRef.current) {
           escapeToken.current += 1;
           setRoute({ state: 'loading' });
           requestEscape(e.lngLat.lng, e.lngLat.lat, escapeToken.current);
           return;
         }
+        // Ereignis-Fenster
         const ev = featuresAt(map, e.point, pointLayers);
         if (ev.length) {
           showEventPopup(map, e.lngLat, ev[0].properties as EventProps, (item) => {
@@ -802,6 +824,7 @@ export default function HazardMap() {
           });
           return;
         }
+        // Schutzgebiet
         const area = featuresAt(map, e.point, ['protected-fill']);
         if (area.length) {
           const p = area[0].properties as { name: string; code: string };
@@ -1100,10 +1123,12 @@ export default function HazardMap() {
     return () => { alive = false; };
   }, [ready, on.protectedAreas]);
 
+  // Werte für die Anzeige
   const alerts = uniqueAlerts(protectedInfo?.available ? protectedInfo.alerts : []);
   const stale = lastCheck !== null && now - Date.parse(lastCheck) > STALE_MIN * 60_000;
   const windNow = zoneWind.find((z) => z.hours === HOURS[hourIdx]) ?? null;
 
+  // Hinfliegen
   const flyToEvent = (g: EventGroup) => mapRef.current?.flyTo({ center: [g.lon, g.lat], zoom: 10.5 });
   const flyToPoint = (lon: number, lat: number) => mapRef.current?.flyTo({ center: [lon, lat], zoom: 10.5 });
   const clearRoute = () => {

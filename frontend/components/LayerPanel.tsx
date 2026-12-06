@@ -9,6 +9,7 @@ import {
   type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
 
+// Listen-Grenze
 const MAX_LISTED = 6;
 
 type Sim = { speed: number; turn: number };
@@ -47,6 +48,7 @@ type Props = {
   setOpen: (o: boolean) => void;
 };
 
+// Eine Zeile
 function Row({ label, checked, onChange, icon, color, badge, alert }: {
   label: string; checked: boolean; onChange: (v: boolean) => void; icon: ReactNode;
   color?: string; badge?: ReactNode; alert?: boolean;
@@ -62,6 +64,7 @@ function Row({ label, checked, onChange, icon, color, badge, alert }: {
   );
 }
 
+// Ereignis-Zeile
 function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onPlace }: {
   type: EventLayerType; checked: boolean; onChange: (v: boolean) => void; badge: number; open: boolean;
   onToggle: () => void; placing?: boolean; onPlace?: () => void;
@@ -92,6 +95,7 @@ function EventRow({ type, checked, onChange, badge, open, onToggle, placing, onP
   );
 }
 
+// Test-Brände
 function TestList({ tests, onFlyTo, onRemove, onClear }: {
   tests: TestFire[]; onFlyTo: (lon: number, lat: number) => void; onRemove: (id: string) => void; onClear: () => void;
 }) {
@@ -118,6 +122,7 @@ function TestList({ tests, onFlyTo, onRemove, onClear }: {
   );
 }
 
+// Ereignis-Liste
 function EventList({ groups, ended, type, now, onPick, tests }: {
   groups: EventGroup[]; ended: EventGroup[]; type: EventLayerType; now: number; onPick: (g: EventGroup) => void;
   tests?: ReactNode;
@@ -154,6 +159,7 @@ function EventList({ groups, ended, type, now, onPick, tests }: {
   );
 }
 
+// Wind-Regler
 function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: number) => void }) {
   return (
     <div className={styles.sub}>
@@ -185,6 +191,7 @@ function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: num
   );
 }
 
+// Seitenleiste
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
   const hits = uniqueAlerts(p.protectedInfo?.alerts ?? []);

@@ -13,6 +13,7 @@ VALID = timedelta(hours=24)
 
 
 def fetch(days=5):
+    # Schlüssel nur im Backend
     key = os.environ['FIRMS_MAP_KEY']
     url = (f'https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/'
            f'VIIRS_SNPP_NRT/{bbox_str(BBOX_LAND)}/{days}')
@@ -22,6 +23,7 @@ def fetch(days=5):
     except httpx.HTTPError:
         # Fehler ohne URL
         raise RuntimeError('FIRMS-Abfrage fehlgeschlagen') from None
+    # CSV lesen
     reader = csv.DictReader(io.StringIO(r.text))
     if not reader.fieldnames or 'latitude' not in reader.fieldnames:
         raise RuntimeError('FIRMS-Antwort ungültig (Key prüfen)')
@@ -34,6 +36,7 @@ def fetch(days=5):
             frp = float(row['frp'])
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+        # Nur Land
         if not in_land(lat, lon):
             continue
         ev = build(id=f'firms-{lat}-{lon}-{d}-{t}', type='fire', lat=lat, lon=lon, severity=frp,

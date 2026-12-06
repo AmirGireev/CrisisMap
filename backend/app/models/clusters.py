@@ -6,6 +6,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import MultiPoint
 
 
+# Nahe Punkte verbinden
 def _labels(points, eps_km):
     lat, lon = np.radians([p['lat'] for p in points]), np.radians([p['lon'] for p in points])
     xyz = np.column_stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
@@ -24,6 +25,7 @@ def fire_clusters(points, eps_km=2.0):
         groups.setdefault(int(label), []).append(p)
     out = []
     for pts in groups.values():
+        # Umriss und Mitte
         hull = MultiPoint([(p['lon'], p['lat']) for p in pts]).convex_hull.buffer(0.005)
         c = hull.centroid
         times = [p['ts'] for p in pts if p.get('ts')]

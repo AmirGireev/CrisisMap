@@ -7,9 +7,11 @@ import { LAND, type WindInfo, type WindSource } from './mapConfig';
 type Particle = { wind: WindInfo; src: WindSource | null; x: number; y: number; life: number; max: number;
   trail: [number, number][] };
 
+// Partikel-Zahl
 const PER_FIRE = 110;
 const TRAIL = 7;
 
+// Nächster Wind
 function nearestWind(map: MapLibreMap, grid: WindSource[], x: number, y: number): WindInfo {
   const at = map.unproject([x, y]);
   const cos = Math.cos(at.lat * Math.PI / 180);
@@ -25,6 +27,7 @@ function nearestWind(map: MapLibreMap, grid: WindSource[], x: number, y: number)
   return best;
 }
 
+// Neues Partikel
 function spawn(map: MapLibreMap, src: WindSource | null, grid: WindSource[], spread: boolean): Particle {
   let x: number;
   let y: number;
@@ -51,6 +54,7 @@ function spawn(map: MapLibreMap, src: WindSource | null, grid: WindSource[], spr
   return { wind, src, x, y, life: spread ? Math.random() * 3 : 0, max: 2 + Math.random() * 1.8, trail: [] };
 }
 
+// Windbild
 export default function WindFlow({ map, fireSources, area }: {
   map: MapLibreMap | null; fireSources: WindSource[]; area: WindSource[] | null;
 }) {

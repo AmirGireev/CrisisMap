@@ -5,6 +5,7 @@ export type PlaceStatus = 'ok' | 'tight' | 'dead_end' | 'unknown';
 // GeoJSON-Form
 export type Geometry = { type: string; coordinates: unknown };
 
+// Gleich wie im Backend
 export interface HazardEvent {
   id: string;
   type: EventType;
@@ -69,6 +70,7 @@ export interface Answer {
   focus: Focus[];
 }
 
+// Gesamter Datenvertrag
 export interface HazardModel {
   events: HazardEvent[];
   zones: Zone[];

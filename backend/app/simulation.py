@@ -16,6 +16,7 @@ def snap(req):
     return round(req.speed_factor * 10) / 10, float(round(req.turn_deg / 5) * 5)
 
 
+# Eine Lage rechnen
 def situation(points, speed=1.0, turn=0.0, warnings=None, max_places=None):
     forecast = services.build_forecast(points, speed_factor=speed, turn_deg=turn)
     zones = services.zones_from(forecast)
@@ -41,10 +42,12 @@ def quick(speed, turn, extra=()):
             'before': _view(before), 'after': _view(after)}
 
 
+# Ganze Rechnung
 def simulate(speed, turn, extra=()):
     points = testfires.all_points(list(extra))
     if not points:
         return {'state': 'no_fire'}
+    # Zwischenspeicher
     key = (speed, turn, tuple(sorted(p['id'] for p in points if 'id' in p)),
            tuple(sorted((p['lat'], p['lon']) for p in extra)))
     hit = _cache.get(key)
@@ -53,6 +56,7 @@ def simulate(speed, turn, extra=()):
     after = situation(points, speed, turn, max_places=SIM_PLACES)
     if not after['forecast']:
         return {'state': 'unavailable'}
+    # Vorher
     before = situation(points, warnings=testfires.warnings(list(extra)) if extra else precompute.warnings())
     out = {'state': 'ok', 'params': {'speed_factor': speed, 'turn_deg': turn},
            'before': _view(before), 'after': _view(after)}

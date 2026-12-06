@@ -11,6 +11,7 @@ import numpy as np
 from app.region import in_land
 from app.routing import graph, places
 
+# Straßenarten
 MAIN = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link',
         'secondary', 'secondary_link', 'tertiary', 'tertiary_link'}
 SMALL = {'unclassified', 'residential', 'living_street'}
@@ -116,6 +117,7 @@ def read_places(pbf):
     return out
 
 
+# Straßen lesen
 def read_roads(pbf, found):
     import osmium
     from scipy.spatial import cKDTree
@@ -163,6 +165,7 @@ def read_roads(pbf, found):
     return buckets
 
 
+# Alles schreiben
 def run(pbf):
     start = time.time()
     print('Lese Orte ...', flush=True)

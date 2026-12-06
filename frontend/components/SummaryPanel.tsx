@@ -22,14 +22,18 @@ type Props = {
   testFires: TestFire[];
 };
 
+// Fester Text
 const DATA_TEXT = 'Live data comes from NASA FIRMS (wildfires), IPMA (earthquakes and warnings for storms, heavy rain, heat and '
   + 'cold), GDACS (tropical storms) and Open-Meteo (wind). Protected areas are from Natura 2000, roads and places from '
   + 'OpenStreetMap. The data updates about every 15 minutes and covers mainland Portugal and the sea in front of it. '
   + 'Forecasts, protected area alerts and AI texts are estimates, not official warnings.';
+// Themen mit Details
 const DETAIL = new Set(['fires', 'storms', 'floods', 'temperature', 'quakes']);
+// Mindestgröße
 const MIN_W = 340;
 const MIN_H = 180;
 const EDGES: Edge[] = ['n', 'w', 'e', 'nw', 'ne'];
+// Gruppen und Themen
 const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] = [
   { title: 'Hazards', color: '#e64980', rgb: '230, 73, 128', topics: [
     { id: 'fires', label: 'Wildfires', desc: 'Fires, villages, protected areas', icon: 'fire', tint: ['#e8590c', '232, 89, 12'] },
@@ -58,6 +62,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
   const testRef = useRef(testFires);
   useEffect(() => { testRef.current = testFires; });
 
+  // Antwort holen
   const load = useCallback(async (topic: { id: string; label: string }, at: { lng: number; lat: number } | null,
     ev: AiEvent | null) => {
     pending.current?.abort();
@@ -129,6 +134,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     return () => clearTimeout(timer);
   }, [guard]);
 
+  // Ohne KI
   const showFixed = (topic: Topic) => {
     pending.current?.abort();
     setBusy(null);
@@ -146,6 +152,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     onFocus([]);
   }, [onFocus]);
 
+  // An und Aus
   const switchAi = (value: boolean) => {
     setAiOn(value);
     try {
@@ -207,6 +214,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     target.addEventListener('pointercancel', stop);
   };
 
+  // Auswahl löschen
   const clearSelection = () => {
     onClearSpot();
     onClearEvent();

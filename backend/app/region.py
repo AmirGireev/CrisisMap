@@ -6,6 +6,7 @@ import os
 from shapely.geometry import Point, box, mapping, shape
 from shapely.prepared import prep
 
+# Gebiets-Rahmen
 BBOX_LAND = (-9.6, 36.9, -6.1, 42.2)
 BBOX_SEA = (-13.0, 35.0, -5.5, 43.0)
 WORLD = (-180.0, -85.06, 180.0, 85.06)
@@ -29,6 +30,7 @@ def _load(path):
 
 
 @functools.lru_cache(maxsize=1)
+# Landfläche
 def land_geometry():
     if not has_border_file():
         # Ersatz-Rechteck
@@ -53,6 +55,7 @@ def in_land(lat, lon):
     return land().contains(Point(lon, lat))
 
 
+# Meer inklusive
 def in_sea_box(lat, lon):
     w, s, e, n = BBOX_SEA
     return w <= lon <= e and s <= lat <= n
@@ -65,12 +68,14 @@ def map_hole():
 
 
 @functools.lru_cache(maxsize=1)
+# Weltmaske
 def mask_geojson():
     hole = map_hole().buffer(0.0001).simplify(0.0001)
     return {'type': 'Feature', 'properties': {},
             'geometry': mapping(box(*WORLD).difference(hole))}
 
 
+# Küstenlinien
 def coast_features():
     if not (os.path.exists(COAST_PATH) and os.path.exists(OSM_PATH) and os.path.exists(FAR_PATH)):
         return []

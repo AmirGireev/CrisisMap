@@ -38,6 +38,7 @@ function roadKind(id: string): Road | null {
   return null;
 }
 
+// Farben ändern
 function recolor(layers: Layer[]) {
   for (const l of layers) {
     const id = l.id;

@@ -11,6 +11,7 @@ MAX_CLUSTERS = 20
 
 def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
     feats = []
+    # Pro Brandherd
     for cl in sorted(fire_clusters(points), key=lambda x: -x['frp'])[:MAX_CLUSTERS]:
         c = cl['centroid']
         try:
@@ -18,6 +19,7 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
         except Exception as e:
             print('Kein Wind für', cl['id'], '-', type(e).__name__)
             continue
+        # Wind-Regler
         winds = [(s * speed_factor, (d + turn_deg) % 360) for s, d in raw]
         for h in hours:
             core, possible, wind_from = band(cl, winds, h)
@@ -27,6 +29,7 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
     return feats
 
 
+# Zonen vereinen
 def zones_from(results):
     hours = sorted({r['hours'] for r in results})
     return {h: unary_union([r['poly'] for r in results if r['hours'] == h]) for h in hours}

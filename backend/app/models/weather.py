@@ -7,11 +7,13 @@ URL = 'https://api.open-meteo.com/v1/forecast'
 TTL = 1800
 _cache = {}
 _grid = None
+# Messpunkte
 GRID = [(lat, lon) for lat in (37.0, 38.0, 39.0, 40.0, 41.0, 42.0) for lon in (-9.2, -8.2, -7.2, -6.4)]
 
 
 def wind_forecast(lat, lon, hours=24):
     lat, lon = round(lat, 1), round(lon, 1)
+    # Zwischenspeicher
     key = (lat, lon, hours)
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < TTL:

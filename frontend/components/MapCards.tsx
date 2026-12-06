@@ -10,6 +10,7 @@ type Props = {
   onDonePlacing: () => void;
 };
 
+// Routen-Karte
 function RouteCard({ route, onClear }: { route: RouteInfo; onClear: () => void }) {
   const found = route.state === 'ok';
   const close = found && route.fire_km != null && route.fire_km < 1;
@@ -41,6 +42,7 @@ function RouteCard({ route, onClear }: { route: RouteInfo; onClear: () => void }
   );
 }
 
+// Setz-Hinweis
 function PlacingCard({ count, onDone }: { count: number; onDone: () => void }) {
   return (
     <div className={`${styles.card} ${styles.placing}`} role="status">
@@ -53,6 +55,7 @@ function PlacingCard({ count, onDone }: { count: number; onDone: () => void }) {
   );
 }
 
+// Karten unten
 export default function MapCards(p: Props) {
   return (
     <div className={styles.stack}>

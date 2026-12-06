@@ -13,6 +13,7 @@ from app import db
 from app.routing import graph
 
 PLACES_FILE = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'places.json')
+# Grenzen der Prüfung
 PLACE_CUTOFF = 2 * 3600
 DEPARTURES = (0, 3, 6)
 MAX_PLACES = 30
@@ -40,6 +41,7 @@ def _coords(mtime):
     return np.array([[p['lon'], p['lat']] for p in places]), [p['name'] for p in places]
 
 
+# Nächster Ort
 def nearest_place(lat, lon):
     try:
         xy, names = _coords(os.path.getmtime(PLACES_FILE))
@@ -59,6 +61,7 @@ def get_places():
         return []
 
 
+# Route zu Status
 def status(r):
     state = r['state']
     if state == 'dead_end':
@@ -85,6 +88,7 @@ def _key(p):
     return p['lon'], p['lat'], p['name']
 
 
+# Zonenteile mit Kacheln
 def _sections(danger):
     sections, total = [], 0
     for part in sorted(graph.parts_of(danger), key=lambda p: -p.area):
@@ -116,6 +120,7 @@ def _nearest(sections, first, all_places):
     return chosen
 
 
+# Späteste Abfahrt
 def _rate(p, by_h, now):
     ok_hours = [h for h, st in by_h.items() if st == 'ok']
     latest = max(ok_hours) if ok_hours else None
@@ -125,6 +130,7 @@ def _rate(p, by_h, now):
             'level': level(now_status, latest), 'leave_by': leave_by}
 
 
+# Alle Orte prüfen
 def check_places(zones, now=None, max_places=None):
     if not zones:
         return {'state': 'no_fire', 'places': []}
@@ -139,6 +145,7 @@ def check_places(zones, now=None, max_places=None):
         for i, (_, tiles) in enumerate(sections):
             mine = [p for p, j in chosen if j == i]
             by_h = {_key(p): {} for p in mine}
+            # Abfahrtszeiten
             for h in DEPARTURES:
                 if h not in zones:
                     continue

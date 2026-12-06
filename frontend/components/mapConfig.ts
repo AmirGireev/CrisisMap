@@ -1,10 +1,13 @@
 // Gemeinsame Konstanten, Typen und Hilfsfunktionen für die Karte und die Seitenleiste.
 import type { ProtectedAlert } from '../lib/hazardModel';
 
+// Backend-Adresse
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
+// Kartenrahmen
 export const LAND: [[number, number], [number, number]] = [[-9.6, 36.9], [-6.1, 42.2]];
 
+// Prognose-Stunden
 export const HOURS = [3, 6, 12];
 export const HOUR_LABELS = ['+3 h', '+6 h', '+12 h'];
 export const STALE_MIN = 30;
@@ -62,6 +65,7 @@ export type EventItem = { id: string; type: string; lon: number; lat: number; se
 export type EventGroup = { key: string; type: string; lon: number; lat: number; title: string; count: number;
   newest: string; severity: number; detail?: string; ended?: string };
 
+// Anzeige-Texte
 export function stormInfo(props: Record<string, unknown>, lat: number, lon: number):
   { title: string; kind: string; where: string; strength: string } {
   const kind = typeof props.kind === 'string' ? props.kind : 'Tropical storm';
@@ -110,6 +114,7 @@ export function groupEvents(items: EventItem[]): EventGroup[] {
   return groups.sort((a, b) => Date.parse(b.newest) - Date.parse(a.newest));
 }
 
+// Assistent
 export const AI_STORAGE_KEY = 'crismap-ai';
 export type AiEvent = { id: string; type: string; label: string; lng: number; lat: number; test?: boolean };
 export const EVENT_TOPIC: Record<string, string> = {
@@ -142,6 +147,7 @@ export function uniqueAlerts(alerts: ProtectedAlert[]): ProtectedAlert[] {
 export type Place = { name: string; lon: number; lat: number; status_now: string; level: string;
   latest_departure_h: number | null; leave_by: string | null };
 
+// Schalter
 export type Toggles = {
   fire: boolean; quake: boolean; storm: boolean; flood: boolean; temperature: boolean; minor: boolean;
   group: boolean; replay: boolean;
@@ -174,6 +180,7 @@ export function turnText(deg: number): string {
 export type EventLayerType = { id: string; key: 'fire' | 'quake' | 'storm' | 'flood' | 'temperature'; color: string;
   label: string; short: string };
 
+// Ereignis-Arten
 export const EVENT_TYPES: EventLayerType[] = [
   { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire' },
   { id: 'earthquake', key: 'quake', color: '#8d5524', label: 'Earthquakes', short: 'Earthquake' },
@@ -190,6 +197,7 @@ export const PLACE_COLOR: Record<string, string> = {
 export const PLACE_LABEL: Record<string, string> = {
   red: 'Cut off or leave now', orange: 'Leave soon', green: 'Escape open', unknown: 'Unknown' };
 
+// Abfahrts-Text
 export function leaveText(p: Place): string {
   if (p.level === 'green') return 'Escape route open (estimate)';
   if (p.level === 'unknown') return 'No road data for this place';

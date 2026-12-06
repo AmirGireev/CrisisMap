@@ -25,6 +25,7 @@ load_dotenv()
 STALE_INGEST_MIN = 15
 
 
+# Erlaubte Webseiten
 def allowed_origins():
     raw = os.environ.get('ALLOWED_ORIGINS') or 'http://localhost:3000'
     return [o.strip().rstrip('/') for o in raw.split(',') if o.strip()]
@@ -58,6 +59,7 @@ def health():
 
 @app.post('/ingest', status_code=202)
 def ingest(request: Request):
+    # Token prüfen
     token = os.environ.get('INGEST_TOKEN') or ''
     if not token:
         return JSONResponse({'detail': 'Ingest is not enabled.'}, status_code=503)
@@ -67,6 +69,7 @@ def ingest(request: Request):
     return {'started': trigger.start()}
 
 
+# Als GeoJSON
 def _event_feature(r, ended=False):
     props = {'id': r['id'], 'type': r['type'], 'severity': r['severity'], 'ts': r['ts'],
              'valid_until': r['valid_until'], 'source': r['source'], 'props': json.loads(r['props'] or '{}'),
@@ -142,6 +145,7 @@ def _zones():
 
 @app.get('/escape')
 def escape(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+    # Nur Portugal
     if not in_land(lat, lon):
         return {'state': 'outside'}
     try:
@@ -188,6 +192,7 @@ _sim_lock = asyncio.Lock()
 
 @app.post('/simulate')
 async def simulate(body: SimulateRequest, request: Request):
+    # Regler runden
     speed, turn = simulation.snap(body)
     extra = testfires.extra_points(body.points)
     try:
@@ -204,6 +209,7 @@ async def simulate(body: SimulateRequest, request: Request):
 
 @app.post('/summary')
 def ai_summary(body: SummaryRequest, request: Request):
+    # Anfrage-Limit
     forwarded = request.headers.get('x-forwarded-for', '').split(',')[0].strip()
     if not summary.allow(forwarded or (request.client.host if request.client else 'unknown')):
         return JSONResponse({'detail': 'Too many requests, please wait a moment.'}, status_code=429)
