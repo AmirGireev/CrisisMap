@@ -166,6 +166,13 @@ a {
   letter-spacing: -0.01em;
 }
 
+.cm-pop-big-level {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
 .cm-pop-big span {
   margin-left: 7px;
   color: #98a2ad;

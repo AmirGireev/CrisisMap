@@ -1,4 +1,4 @@
-# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind, Wellen, Starkregen, Hitze und Kälte, Gelb zählt als kleines Ereignis.
+# Holt die Warnungen des portugiesischen Wetterdienstes IPMA: Wind, Wellen, Regen (Rot als Flood), Hitze und Kälte, Gelb zählt als kleines Ereignis.
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -19,6 +19,7 @@ KINDS = {'Vento': ('wind', 'storm', 'Winter storm'),
          'Tempo Quente': ('heat', 'temperature', 'Heat warning'),
          'Tempo Frio': ('cold', 'temperature', 'Cold warning')}
 LEVELS = {'yellow': 3.0, 'orange': 6.0, 'red': 9.0}
+RED_LABEL = {'flood': 'Flood'}
 AREAS_TTL = 86400
 _areas = None
 
@@ -65,7 +66,7 @@ def fetch(now=None):
             lat, lon, local = area
             ev = build(id=f"ipma-{kind[0]}-{clean(w['idAreaAviso'], 10)}", type=kind[1], lat=lat, lon=lon,
                        severity=LEVELS[level], ts=start, valid_until=min(end, now + VALID), source=SOURCE,
-                       props={'kind': kind[2], 'place': local, 'alert': level.capitalize()}, minor=level == 'yellow')
+                       props={'kind': RED_LABEL.get(kind[0], kind[2]) if level == 'red' else kind[2], 'place': local, 'alert': level.capitalize()}, minor=level == 'yellow')
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if ev and in_sea_box(lat, lon) and (ev.id not in out or ev.severity > out[ev.id].severity):

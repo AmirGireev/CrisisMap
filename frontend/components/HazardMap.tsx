@@ -59,7 +59,9 @@ function featuresAt(map: MapLibreMap, point: PointLike, ids: string[]): MapGeoJS
 }
 
 type PopSpec = { accent: string; title: string; sub?: string; tag?: string; big?: string; unit?: string;
-  lead?: string; rows?: [string, string][]; note?: string };
+  level?: string; lead?: string; rows?: [string, string][]; note?: string };
+
+const LEVEL_COLOR: Record<string, string> = { yellow: '#ffd43b', orange: '#ff922b', red: '#ff6b6b' };
 
 function popupBox(s: PopSpec): HTMLElement {
   const box = document.createElement('div');
@@ -78,7 +80,8 @@ function popupBox(s: PopSpec): HTMLElement {
   const body = document.createElement('div');
   body.className = 'cm-pop-body';
   if (s.big) {
-    const big = textEl('div', s.big, 'cm-pop-big');
+    const big = textEl('div', s.big, s.level ? 'cm-pop-big cm-pop-big-level' : 'cm-pop-big');
+    if (s.level) big.style.color = LEVEL_COLOR[s.level] ?? '';
     if (s.unit) big.append(textEl('span', s.unit));
     body.append(big);
   }
@@ -155,7 +158,7 @@ function showEventPopup(map: MapLibreMap, lngLat: LngLat, p: EventProps) {
     accent, title: storm ? storm.kind : (t?.short ?? p.type), sub: where || undefined,
     tag: endedAt ? 'Ended' : p.minor ? 'Minor' : undefined,
     big: storm ? storm.strength : Number(p.severity).toFixed(1), unit: storm ? undefined : (STRENGTH_LABEL[p.type] ?? 'strength'),
-    rows });
+    level: storm ? String(extra.alert ?? '').toLowerCase() || 'none' : undefined, rows });
 }
 
 async function zoomIntoCluster(map: MapLibreMap, f: MapGeoJSONFeature) {

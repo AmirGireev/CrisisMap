@@ -165,7 +165,7 @@ export const EVENT_TYPES: EventLayerType[] = [
   { id: 'fire', key: 'fire', color: '#e8590c', label: 'Wildfires', short: 'Wildfire' },
   { id: 'earthquake', key: 'quake', color: '#1c7ed6', label: 'Earthquakes', short: 'Earthquake' },
   { id: 'storm', key: 'storm', color: '#7048e8', label: 'Storms', short: 'Storm' },
-  { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Heavy rain', short: 'Heavy rain' },
+  { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood' },
   { id: 'temperature', key: 'temperature', color: '#f59f00', label: 'Temperature warnings', short: 'Temperature' },
 ];
 

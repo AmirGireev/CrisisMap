@@ -76,14 +76,14 @@ def test_beendete_warnung_bleibt_als_rueckblick(tmp_db, monkeypatch):
     assert [h['id'] for h in kept] == ['ipma-wind-LSB'] and kept[0]['kind'] == 'Winter storm' and kept[0]['place'] == 'Lisboa'
 
 
-def test_starkregen_orange_und_rot_sind_nicht_klein():
+def test_starkregen_rot_ist_flood_orange_ist_heavy_rain():
     state['warn'] = [warning('Precipitação', 'LSB', 'red'), warning('Precipitação', 'PTO', 'orange'),
                      warning('Precipitação', 'MCS', 'red')]
     out = {e.id: e for e in ipma.fetch(NOW)}
     assert sorted(out) == ['ipma-flood-LSB', 'ipma-flood-PTO']
     red, orange = out['ipma-flood-LSB'], out['ipma-flood-PTO']
     assert red.type == 'flood' and red.source == 'IPMA' and red.severity == 9.0
-    assert red.props == {'kind': 'Heavy rain', 'place': 'Lisboa', 'alert': 'Red'}
+    assert red.props == {'kind': 'Flood', 'place': 'Lisboa', 'alert': 'Red'}
     assert orange.severity == 6.0 and orange.props == {'kind': 'Heavy rain', 'place': 'Porto', 'alert': 'Orange'}
     assert not red.minor and not orange.minor
 

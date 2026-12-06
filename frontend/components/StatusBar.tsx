@@ -7,7 +7,7 @@ import { EVENT_TYPES, clockTime } from './mapConfig';
 import type { ProtectedAlert } from '../lib/hazardModel';
 
 const NOUN: Record<string, [string, string]> = {
-  fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['heavy rain', 'heavy rain'],
+  fire: ['fire', 'fires'], earthquake: ['quake', 'quakes'], storm: ['storm', 'storms'], flood: ['flood', 'floods'],
   temperature: ['temperature warning', 'temperature warnings'],
 };
 
