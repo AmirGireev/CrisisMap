@@ -9,8 +9,11 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from shapely.geometry import box, mapping
 
-from app import db
-from app.protected import natura as natura_mod
+# Tests nutzen immer die Grundwerte des Modells, nie die eingestellte Datei
+os.environ['MODEL_PARAMS_FILE'] = os.path.join(os.path.dirname(__file__), 'keine_werte.json')
+
+from app import db, services  # noqa: E402
+from app.protected import natura as natura_mod  # noqa: E402
 
 AREA_A = box(-8.05, 39.75, -7.85, 39.95)
 AREA_B = box(-6.9, 41.0, -6.7, 41.2)
@@ -53,6 +56,14 @@ def tmp_db(monkeypatch):
     with db.session() as c:
         c.execute('TRUNCATE events, results')
     return db
+
+
+@pytest.fixture(autouse=True)
+def kein_wetter(monkeypatch):
+    # Kein Internet für die Trockenheit
+    def fail(*a, **k):
+        raise RuntimeError('Tests ohne Internet')
+    monkeypatch.setattr(services, 'fire_weather', fail)
 
 
 def make_event(id='e1', type='fire', lat=39.8, lon=-8.0, severity=5.0, hours=48, **kw):

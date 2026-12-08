@@ -78,3 +78,39 @@ export interface HazardModel {
   routes: Route[];
   warnings: PlaceWarning[];
 }
+
+// Prüfung eines alten Brandes
+export interface ValidationCase {
+  id: string;
+  name: string;
+  start: string;
+  lat: number;
+  lon: number;
+  hours: number;
+  wind_kmh: number;
+  wind_from: number;
+  real_km2: number;
+  estimate_km2: number;
+  covered_pct: number;
+  unburnt_pct: number;
+  real: Geometry;
+  modeled: Geometry;
+  source: string;
+  estimate: true;
+}
+
+// Durchschnitt über viele Brände
+export interface BenchmarkSummary {
+  n: number;
+  wind: string;
+  covered_pct: number;
+  unburnt_pct: number;
+  iou_pct: number;
+  estimate: true;
+}
+
+export interface Validation {
+  available: boolean;
+  cases: ValidationCase[];
+  summary?: BenchmarkSummary | null;
+}

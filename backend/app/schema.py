@@ -156,6 +156,42 @@ class EscapeTestRequest(Strict):
     points: list[TestPoint] = Field(min_length=1, max_length=5)
 
 
+# Prüf-Fall mit echter und berechneter Fläche
+class ValidationCase(Strict):
+    id: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=120)
+    start: datetime
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    hours: int = Field(ge=1, le=48)
+    wind_kmh: float = Field(ge=0, le=300, allow_inf_nan=False)
+    wind_from: float = Field(ge=0, le=360, allow_inf_nan=False)
+    real_km2: float = Field(ge=0, allow_inf_nan=False)
+    estimate_km2: float = Field(ge=0, allow_inf_nan=False)
+    covered_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    unburnt_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    real: dict
+    modeled: dict
+    source: str = Field(min_length=1, max_length=200)
+    estimate: Literal[True] = True
+
+
+# Durchschnitt über viele echte Brände
+class BenchmarkSummary(Strict):
+    n: int = Field(ge=1, le=10000)
+    wind: str = Field(min_length=1, max_length=40)
+    covered_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    unburnt_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    iou_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+    estimate: Literal[True] = True
+
+
+class Validation(Strict):
+    available: bool
+    cases: list[ValidationCase] = Field(default_factory=list)
+    summary: BenchmarkSummary | None = None
+
+
 # Gesamter Datenvertrag
 class HazardModel(Strict):
     events: list[Event] = Field(default_factory=list)

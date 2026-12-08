@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import Icon from './Icons';
 import styles from './SummaryPanel.module.css';
-import { AI_STORAGE_KEY, API, EVENT_TOPIC, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
-import type { Answer, Focus } from '../lib/hazardModel';
+import { AI_STORAGE_KEY, API, EVENT_TOPIC, accuracyFocus, accuracyText, aiEnabled, type AiEvent, type TestFire } from './mapConfig';
+import type { Answer, BenchmarkSummary, Focus, ValidationCase } from '../lib/hazardModel';
 
 type Topic = { id: string; label: string; desc: string; icon: string; tint: [string, string, string?]; fixed?: string };
 type Result = { title: string; text: string; scoped: boolean; ok: boolean; tests: boolean; hint: boolean; fixed?: boolean };
 type Size = { w: number | null; h: number | null };
 type Edge = 'n' | 'w' | 'e' | 'nw' | 'ne';
 type Props = {
+  validation: ValidationCase[] | null;
+  summary: BenchmarkSummary | null;
+  onAccuracy: () => void;
   spot: { lng: number; lat: number } | null;
   event: AiEvent | null;
   openToken: number;
@@ -25,7 +28,7 @@ type Props = {
 // Fester Text
 const DATA_TEXT = 'Live data comes from NASA FIRMS (wildfires), IPMA (earthquakes and warnings for storms, heavy rain, heat and '
   + 'cold), GDACS (tropical storms) and Open-Meteo (wind). Protected areas are from Natura 2000, roads and places from '
-  + 'OpenStreetMap. The data updates about every 15 minutes and covers mainland Portugal and the sea in front of it. '
+  + 'OpenStreetMap. Burned areas of past fires are from ICNF. The data updates about every 15 minutes and covers mainland Portugal and the sea in front of it. '
   + 'Forecasts, protected area alerts and AI texts are estimates, not official warnings.';
 // Themen mit Details
 const DETAIL = new Set(['fires', 'storms', 'floods', 'temperature', 'quakes']);
@@ -46,10 +49,11 @@ const GROUPS: { title: string; color: string; rgb: string; topics: Topic[] }[] =
     { id: 'overview', label: 'Overview', desc: 'Everything at a glance', icon: 'group', tint: ['#339af0', '51, 154, 240', '173, 181, 189'] },
     { id: 'wind', label: 'Wind', desc: 'Direction and strength', icon: 'wind', tint: ['#8ce99a', '140, 233, 154', '173, 181, 189'] },
     { id: 'data', label: 'Data and sources', desc: 'Where the data comes from', icon: 'doc', fixed: DATA_TEXT, tint: ['#f8f9fa', '248, 249, 250', '173, 181, 189'] },
+    { id: 'accuracy', label: 'Accuracy check', desc: 'Past fires vs. our estimate', icon: 'history', fixed: 'accuracy', tint: ['#b197fc', '177, 151, 252', '173, 181, 189'] },
   ] },
 ];
 
-export default function SummaryPanel({ spot, event, openToken, picking, onPick, onClearSpot, onClearEvent, onFocus, testFires }: Props) {
+export default function SummaryPanel({ validation, summary, onAccuracy, spot, event, openToken, picking, onPick, onClearSpot, onClearEvent, onFocus, testFires }: Props) {
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<Size>({ w: null, h: null });
   const boxRef = useRef<HTMLDivElement>(null);
@@ -140,8 +144,12 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
     setBusy(null);
     setActive(topic.id);
     setOpen(false);
-    onFocus([]);
-    setResult({ title: topic.label, text: topic.fixed ?? '', scoped: false, ok: true, tests: false, hint: false, fixed: true });
+    // Prüfung zeigen
+    const accuracy = topic.id === 'accuracy';
+    if (accuracy) onAccuracy();
+    onFocus(accuracy ? accuracyFocus(validation) : []);
+    setResult({ title: topic.label, text: accuracy ? accuracyText(validation, summary) : topic.fixed ?? '', scoped: false, ok: true,
+      tests: false, hint: false, fixed: true });
   };
 
   const clearResult = useCallback(() => {
@@ -321,7 +329,7 @@ export default function SummaryPanel({ spot, event, openToken, picking, onPick, 
               <section key={g.title} className={styles.group} style={{ '--c': g.color, '--rgb': g.rgb } as CSSProperties}>
                 <h3 className={styles.groupTitle}>{g.title}</h3>
                 {g.topics.map((t) => (
-                  <button key={t.id} className={`${styles.topic} ${(event && active !== 'data' ? EVENT_TOPIC[event.type] : active) === t.id ? styles.topicActive : ''}`}
+                  <button key={t.id} className={`${styles.topic} ${(event && active !== 'data' && active !== 'accuracy' ? EVENT_TOPIC[event.type] : active) === t.id ? styles.topicActive : ''}`}
                     onClick={() => (t.fixed ? showFixed(t) : load(t, spot, event))}
                     style={{ '--c': t.tint[0], '--rgb': t.tint[1],
                       ...(t.tint[2] ? { '--ibg': t.tint[2] } : {}) } as CSSProperties}

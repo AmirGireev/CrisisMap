@@ -6,8 +6,10 @@ import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
   MAX_TEST_FIRES, clockTime, isOneOff, speedText, timeAgo, turnText, uniqueAlerts, windText,
+  VALIDATION_MODEL, VALIDATION_REAL,
   type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
+import type { BenchmarkSummary, ValidationCase } from '../lib/hazardModel';
 
 // Listen-Grenze
 const MAX_LISTED = 6;
@@ -15,6 +17,8 @@ const MAX_LISTED = 6;
 type Sim = { speed: number; turn: number };
 
 type Props = {
+  validation: ValidationCase[] | null;
+  summary: BenchmarkSummary | null;
   on: Toggles;
   set: (key: keyof Toggles, value: boolean) => void;
   counts: Record<string, number>;
@@ -191,6 +195,45 @@ function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: num
   );
 }
 
+// Prüfung alter Brände
+function ValidationPanel({ cases, summary, onFlyTo }: { cases: ValidationCase[] | null; summary: BenchmarkSummary | null; onFlyTo: (lon: number, lat: number) => void }) {
+  if (!cases || cases.length === 0) return <div className={styles.sub}><div className={styles.note}>Not available right now.</div></div>;
+  return (
+    <div className={styles.sub}>
+      <div className={styles.chips}>
+        <span className={styles.chip}>
+          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: VALIDATION_REAL, opacity: 0.6 }} />
+          Real burned area
+        </span>
+        <span className={styles.chip}>
+          <span className={`${styles.swatch} ${styles.swatchSquare}`}
+            style={{ background: 'rgba(28,126,214,0.25)', border: `2px dashed ${VALIDATION_MODEL}` }} />
+          Our estimate
+        </span>
+      </div>
+      {cases.map((c) => (
+        <button key={c.id} className={styles.event} onClick={() => onFlyTo(c.lon, c.lat)}>
+          <span className={styles.eventDot} style={{ background: VALIDATION_MODEL }} />
+          <span className={styles.eventText}>
+            <span className={styles.eventTitle}>{c.name}</span>
+            <span className={styles.eventMeta}>
+              {c.covered_pct}% of the real area covered · {c.unburnt_pct}% of the estimate did not burn
+            </span>
+          </span>
+        </button>
+      ))}
+      {summary && (
+        <div className={styles.note}>
+          Median of {summary.n} other past fires (estimate): {Math.round(summary.covered_pct)}% of the real area covered · {Math.round(summary.unburnt_pct)}% of the zone did not burn.
+        </div>
+      )}
+      <div className={styles.note}>
+        Estimate: {cases[0].hours} h possible zone with the real wind of that day. Real area: ICNF (final burn after several days).
+      </div>
+    </div>
+  );
+}
+
 // Seitenleiste
 export default function LayerPanel(p: Props) {
   const { on, set } = p;
@@ -333,6 +376,9 @@ export default function LayerPanel(p: Props) {
           <Row label="Protected areas (Natura 2000)" icon={<Icon name="shield" />}
             checked={on.protectedAreas} onChange={(v) => set('protectedAreas', v)}
             badge={hits.length > 0 ? hits.length : undefined} alert />
+          <Row label="Accuracy check" icon={<Icon name="history" />} checked={on.validation}
+            onChange={(v) => set('validation', v)} />
+          {on.validation && <ValidationPanel cases={p.validation} summary={p.summary} onFlyTo={p.onFlyTo} />}
         </div>
       </div>
 
@@ -341,7 +387,7 @@ export default function LayerPanel(p: Props) {
           <div className={styles.info}>
             <div>{p.lastCheck ? `Data checked ${clockTime(p.lastCheck)} (Portugal time)` : 'Waiting for data'}</div>
             <div>Estimates only. Not an official warning: follow the fire service and civil protection.</div>
-            <div>Data: NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, Natura 2000. AI text: Google Gemini.</div>
+            <div>Data: NASA FIRMS, GDACS, IPMA, Open-Meteo, OpenStreetMap, Natura 2000, ICNF. AI text: Google Gemini.</div>
           </div>
         )}
         <button className={styles.infoButton} onClick={() => setInfo(!info)} aria-expanded={info}>

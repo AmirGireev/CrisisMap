@@ -1,5 +1,5 @@
 // Gemeinsame Konstanten, Typen und Hilfsfunktionen für die Karte und die Seitenleiste.
-import type { ProtectedAlert } from '../lib/hazardModel';
+import type { BenchmarkSummary, Focus, ProtectedAlert, ValidationCase } from '../lib/hazardModel';
 
 // Backend-Adresse
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -152,12 +152,12 @@ export type Toggles = {
   fire: boolean; quake: boolean; storm: boolean; flood: boolean; temperature: boolean; minor: boolean;
   group: boolean; replay: boolean;
   forecast: boolean; wind: boolean; escape: boolean; warn: boolean; protectedAreas: boolean;
-  sim: boolean;
+  sim: boolean; validation: boolean;
 };
 export const DEFAULT_ON: Toggles = {
   fire: true, quake: true, storm: true, flood: true, temperature: true, minor: false, group: true, replay: false,
   forecast: false, wind: false, escape: false, warn: false, protectedAreas: false,
-  sim: false,
+  sim: false, validation: false,
 };
 
 export type WarningsResult = { state: string; places: Place[] };
@@ -188,6 +188,27 @@ export const EVENT_TYPES: EventLayerType[] = [
   { id: 'flood', key: 'flood', color: '#0ca5b0', label: 'Floods', short: 'Flood' },
   { id: 'temperature', key: 'temperature', color: '#f59f00', label: 'Temperature warnings', short: 'Temperature' },
 ];
+
+// Prüfung alter Brände
+export const VALIDATION_REAL = '#343a40';
+export const VALIDATION_MODEL = '#1c7ed6';
+
+export function accuracyFocus(cases: ValidationCase[] | null): Focus[] {
+  return (cases ?? []).map((c) => ({ lat: c.lat, lon: c.lon }));
+}
+
+// Fester Text
+export function accuracyText(cases: ValidationCase[] | null, summary?: BenchmarkSummary | null): string {
+  if (!cases || cases.length === 0) return 'The comparison with past fires is not available right now.';
+  const lines = cases.map((c) => `${c.name}: our ${c.hours} h zone covered ${c.covered_pct}% of the area that really burned, `
+    + `and ${c.unburnt_pct}% of the zone did not burn.`);
+  const avg = summary ? ` Over ${summary.n} other past fires (not used for tuning) the zone covered a median of ${Math.round(summary.covered_pct)}% `
+    + `of the real burned area and ${Math.round(summary.unburnt_pct)}% of the zone did not burn.` : '';
+  return `Accuracy check (estimate): we replayed ${cases.length} big past fires with the real wind of that day and compared `
+    + `our zone with the area that really burned. ${lines.join(' ')} The real area is the final burn after several days, `
+    + `our zone only covers the first ${cases[0].hours} hours, so the model is a rough guide.${avg} `
+    + 'The map now shows the real area (dark) and our estimate (blue).';
+}
 
 export const PROTECTED_COLOR = '#1b7a3a';
 export const ROUTE_COLOR = '#2b8a3e';

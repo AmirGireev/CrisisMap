@@ -3,10 +3,22 @@ from shapely.geometry import mapping
 from shapely.ops import unary_union
 
 from app.models.clusters import fire_clusters
-from app.models.fire_spread import band, mean_wind
-from app.models.weather import wind_forecast
+from app.models import fwi
+from app.models.fire_spread import PARAMS, band, mean_wind
+from app.models.weather import fire_weather, wind_forecast
 
 MAX_CLUSTERS = 20
+
+
+# Trockenheit (ohne Daten neutral)
+def dryness(c):
+    if PARAMS.g_ffmc == 0 and PARAMS.g_bui == 0:
+        return 1.0
+    try:
+        return fwi.dry_factor(fire_weather(c.y, c.x), PARAMS.g_ffmc, PARAMS.g_bui)
+    except Exception as e:
+        print('Keine Trockenheit -', type(e).__name__)
+        return 1.0
 
 
 def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
@@ -21,8 +33,9 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
             continue
         # Wind-Regler
         winds = [(s * speed_factor, (d + turn_deg) % 360) for s, d in raw]
+        dry = dryness(c)
         for h in hours:
-            core, possible, wind_from = band(cl, winds, h)
+            core, possible, wind_from = band(cl, winds, h, dry)
             feats.append({'cluster': cl['id'], 'hours': h, 'poly': possible, 'core': core,
                           'origin': (c.x, c.y), 'spread_bearing': (wind_from + 180) % 360,
                           'wind_kmh': mean_wind(winds, h)[0], 'wind_from': wind_from})

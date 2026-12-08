@@ -1,4 +1,4 @@
-# Startpunkt der API mit /health, /ingest, /events, /events/ended, /status, /forecast, /wind, /forecast/test, /escape/test, /warnings/test, /protected, /protected-alerts, /escape, /warnings, /simulate und /summary.
+# Startpunkt der API mit /health, /ingest, /events, /events/ended, /status, /forecast, /wind, /forecast/test, /escape/test, /warnings/test, /protected, /protected-alerts, /validation, /escape, /warnings, /simulate und /summary.
 import asyncio
 import json
 import os
@@ -18,6 +18,7 @@ from app.models import weather
 from app.routing import graph as routing, places, precompute
 from app.protected import natura
 from app.report import summary
+from app.validation import metrics as validation
 from app.schema import EscapeTestRequest, SimulateRequest, SummaryRequest, TestFiresRequest
 
 load_dotenv()
@@ -114,6 +115,15 @@ def wind():
     except Exception as e:
         print('Kein Wind-Raster -', type(e).__name__)
         return {'points': []}
+
+
+# Prüfung alter Brände
+@app.get('/validation')
+def validation_cases():
+    summary = validation.load_summary()
+    if not validation.has_file():
+        return {'available': False, 'cases': [], 'summary': summary}
+    return {'available': True, 'cases': validation.load(), 'summary': summary}
 
 
 @app.get('/protected')

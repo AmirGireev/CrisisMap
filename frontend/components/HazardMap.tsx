@@ -15,11 +15,11 @@ import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapSt
 import {
   API, DEFAULT_ON, aiEnabled, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
-  replayLabel, stormInfo, timeAgo, uniqueAlerts,
+  replayLabel, stormInfo, timeAgo, uniqueAlerts, VALIDATION_MODEL, VALIDATION_REAL,
   type AiEvent, type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
-import type { Focus, ProtectedAlert } from '../lib/hazardModel';
+import type { BenchmarkSummary, Focus, ProtectedAlert, Validation, ValidationCase } from '../lib/hazardModel';
 
 // Worker-Datei
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);
@@ -40,6 +40,8 @@ const IS_LINE = ['==', ['geometry-type'], 'LineString'];
 const IS_POINT = ['==', ['geometry-type'], 'Point'];
 const IS_END = ['has', 'end'];
 const HIDDEN = { visibility: 'none' } as const;
+const VALIDATION_LAYERS = ['validation-real', 'validation-real-line', 'validation-model', 'validation-model-line',
+  'validation-start'];
 
 type FireFeature = { properties: { ageH: number } };
 
@@ -300,6 +302,18 @@ function addArrowImage(map: MapLibreMap) {
 function addOverlayLayers(map: MapLibreMap) {
   addHatchImage(map);
   addArrowImage(map);
+  // Echte und berechnete Fläche
+  for (const id of ['validation-real', 'validation-model', 'validation-start']) map.addSource(id, { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'validation-real', type: 'fill', source: 'validation-real', layout: HIDDEN,
+    paint: { 'fill-color': VALIDATION_REAL, 'fill-opacity': 0.5 } });
+  map.addLayer({ id: 'validation-real-line', type: 'line', source: 'validation-real', layout: HIDDEN,
+    paint: { 'line-color': '#212529', 'line-width': 1.6 } });
+  map.addLayer({ id: 'validation-model', type: 'fill', source: 'validation-model', layout: HIDDEN,
+    paint: { 'fill-color': VALIDATION_MODEL, 'fill-opacity': 0.25 } });
+  map.addLayer({ id: 'validation-model-line', type: 'line', source: 'validation-model', layout: HIDDEN,
+    paint: { 'line-color': '#1864ab', 'line-width': 2.2, 'line-dasharray': [3, 2] } });
+  map.addLayer({ id: 'validation-start', type: 'circle', source: 'validation-start', layout: HIDDEN,
+    paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#212529', 'circle-stroke-width': 2 } });
   map.addSource('protected', { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'protected-fill', type: 'fill', source: 'protected', layout: HIDDEN,
     paint: { 'fill-pattern': 'protected-hatch' } });
@@ -614,6 +628,8 @@ export default function HazardMap() {
   const [focusPoints, setFocusPoints] = useState<Focus[]>([]);
   const [testFires, setTestFires] = useState<TestFire[]>([]);
   const [placing, setPlacing] = useState(false);
+  const [validation, setValidation] = useState<ValidationCase[] | null>(null);
+  const [accuracySummary, setAccuracySummary] = useState<BenchmarkSummary | null>(null);
   const testRef = useRef<TestFire[]>([]);
   const minorRef = useRef(false);
   const reloadRef = useRef<(() => void) | null>(null);
@@ -875,6 +891,7 @@ export default function HazardMap() {
     setVisible(map, ['sim-possible', 'sim-core', 'sim-old'], simActive);
     setVisible(map, ['places'], on.warn);
     setVisible(map, ['protected-fill', 'protected-line'], on.protectedAreas);
+    setVisible(map, VALIDATION_LAYERS, on.validation);
   }, [ready, on, simActive]);
 
   useEffect(() => {
@@ -1112,6 +1129,24 @@ export default function HazardMap() {
     return () => { alive = false; clearTimeout(t); };
   }, [ready, on.warn, fireCount, simWarn, testFires]);
 
+  // Prüfung laden
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    let alive = true;
+    fetch(`${API}/validation`).then((r) => r.json()).then((r: Validation) => {
+      if (!alive) return;
+      const cases = r.available ? r.cases : [];
+      const part = (geometry: unknown, id: string) => ({ type: 'Feature', properties: { id }, geometry });
+      setValidation(cases);
+      setAccuracySummary(r.summary ?? null);
+      setSourceData(map, 'validation-real', fc(cases.map((c) => part(c.real, c.id))));
+      setSourceData(map, 'validation-model', fc(cases.map((c) => part(c.modeled, c.id))));
+      setSourceData(map, 'validation-start', fc(cases.map((c) => pointFeature(c.lon, c.lat))));
+    }).catch(() => { if (alive) setValidation([]); });
+    return () => { alive = false; };
+  }, [ready]);
+
   // Schutzgebiete laden
   useEffect(() => {
     const map = mapRef.current;
@@ -1146,11 +1181,11 @@ export default function HazardMap() {
       <WindFlow map={revealed ? mapObj : null} fireSources={windSources} area={on.wind ? windGrid : null} />
       <MapCards route={route} onClearRoute={clearRoute} placing={placeOn} testCount={testFires.length}
         onDonePlacing={() => setPlacing(false)} />
-      <SummaryPanel spot={summarySpot} event={summaryEvent} openToken={aiToken} testFires={testFires} picking={summaryPicking}
+      <SummaryPanel validation={validation} summary={accuracySummary} onAccuracy={() => set('validation', true)} spot={summarySpot} event={summaryEvent} openToken={aiToken} testFires={testFires} picking={summaryPicking}
         onFocus={setFocusPoints} onPick={() => { setPlacing(false); setSummaryPicking(!summaryPicking); }}
         onClearSpot={() => { setSummarySpot(null); setSummaryPicking(false); }}
         onClearEvent={() => { setSummaryEvent(null); setSummaryPicking(false); }} />
-      <LayerPanel on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
+      <LayerPanel validation={validation} summary={accuracySummary} on={on} set={set} counts={counts} hourIdx={hourIdx} setHourIdx={setHourIdx}
         sim={{ speed: simSpeed, turn: simTurn }} setSim={changeSim}
         forecastNote={forecastNote} wind={windNow && { kmh: windNow.kmh, from: windNow.from }}
         playing={playing} setPlaying={setPlaying}
