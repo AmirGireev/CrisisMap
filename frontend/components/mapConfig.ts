@@ -53,11 +53,15 @@ export function windText(kmh: number, from: number): string {
 export type WindInfo = { kmh: number; from: number };
 export type WindSource = WindInfo & { lon: number; lat: number };
 
-export const REPLAY_HOURS = 24;
+export const REPLAY_HOURS = 168;
 
 export function replayLabel(hoursAgo: number, now: number): string {
   if (hoursAgo <= 0) return 'Showing the situation now';
-  return `Showing the situation at ${clockTime(now - hoursAgo * 3_600_000)} (${Math.round(hoursAgo)} h ago)`;
+  const at = now - hoursAgo * 3_600_000;
+  const day = new Date(at).toLocaleDateString('en-GB', { timeZone: PORTUGAL, day: 'numeric', month: 'short' });
+  const h = Math.round(hoursAgo);
+  const ago = h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h ago` : `${h} h ago`;
+  return `Showing everything on ${day}, ${clockTime(at)} (${ago})`;
 }
 
 export type EventItem = { id: string; type: string; lon: number; lat: number; severity: number; ts: string;

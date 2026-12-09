@@ -138,7 +138,7 @@ ABOUT = {
                        'humidity and firefighting. The likely zone is the core, the possible zone is a wider band '
                        'that grows with time (3, 6 and 12 hours). It was not yet checked against real fires.',
     'route': 'The fastest route avoids the estimated fire zones where possible. Drive times are estimates without traffic.',
-    'earthquakes': 'IPMA earthquakes of magnitude 2.0 and up, shown as current for 24 hours.',
+    'earthquakes': 'IPMA earthquakes of magnitude 2.5 and up, shown as current for 24 hours.',
     'storms': 'Storms are GDACS tropical storms and IPMA orange or red wind or high-wave warnings (Atlantic '
               'winter storms) that are currently active. IPMA warnings are called winter storms and name the region, storms have no names here.',
     'floods': 'IPMA heavy rain warnings of level orange (heavy rain) or red (flood level). They are warnings for a '

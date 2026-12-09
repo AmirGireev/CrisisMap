@@ -213,7 +213,7 @@ def test_sql_text_ist_nur_text(tmp_db):
 
 def test_run_ein_fehler_stoppt_nicht(tmp_db, monkeypatch, capsys):
     ev_q = common.build(id='q1', type='earthquake', lat=37.0, lon=-10.0, severity=3, ts=NOW,
-                        valid_until=NOW + timedelta(days=7), source=quakes.SEISMIC)
+                        valid_until=NOW + timedelta(days=365), source=quakes.SEISMIC)
     monkeypatch.setattr(quakes, 'fetch', lambda: [ev_q])
     monkeypatch.setattr(firms, 'fetch', lambda: (_ for _ in ()).throw(RuntimeError('kaputt')))
     monkeypatch.setattr(gdacs, 'fetch', lambda: [])

@@ -29,7 +29,7 @@ type LngLat = { lng: number; lat: number };
 const PICK_RADIUS = 12;
 type EventProps = { type: string; severity: number; ts: string; source: string;
   props: unknown; near: unknown; ended_ts?: string; minor?: boolean; id?: string };
-type RawEvent = { geometry: { coordinates: number[] }; properties: Record<string, unknown> };
+type RawEvent = { type?: string; geometry: { type?: string; coordinates: number[] }; properties: Record<string, unknown> };
 
 // Ebenen-Namen
 const GROUPED_SUFFIXES = ['cluster', 'count', 'point', 'glow', 'pulse'];
@@ -43,7 +43,7 @@ const HIDDEN = { visibility: 'none' } as const;
 const VALIDATION_LAYERS = ['validation-real', 'validation-real-line', 'validation-model', 'validation-model-line',
   'validation-start'];
 
-type FireFeature = { properties: { ageH: number } };
+type RawSet = { active: RawEvent[]; ended: RawEvent[] };
 
 const evId = (t: EventLayerType, suffix: string) => `ev-${t.id}-${suffix}`;
 const visibility = (show: boolean) => (show ? 'visible' : 'none');
@@ -152,7 +152,7 @@ function textEl(tag: string, content: string, className?: string): HTMLElement {
 const STRENGTH_LABEL: Record<string, string> = { fire: 'MW fire power', earthquake: 'magnitude' };
 
 function quakeLevel(mag: number): string {
-  if (mag < 2) return 'yellow';
+  if (mag < 2.5) return 'yellow';
   if (mag <= 4) return 'orange';
   return 'red';
 }
@@ -517,17 +517,36 @@ function startRouteFlow(map: MapLibreMap, hasRoute: () => boolean): () => void {
 const testPoints = (list: TestFire[]) => list.map(({ lat, lon }) => ({ lat, lon }));
 
 // Test-Brand als Punkt
-function testFeature(t: TestFire): FireFeature {
+function testFeature(t: TestFire): RawEvent {
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
     properties: { id: t.id, type: 'fire', severity: 20, ts: t.at, source: 'Test fire, only visible to you',
-      props: { test: true }, near: null, life: 0, ageH: 0 } } as FireFeature;
+      props: { test: true }, near: null, life: 0, valid_until: '9999-01-01T00:00:00Z' } };
 }
 
-function showFires(map: MapLibreMap, feats: FireFeature[], hoursAgo: number) {
-  const t = EVENT_TYPES[0];
-  const shown = hoursAgo > 0 ? feats.filter((f) => f.properties.ageH >= hoursAgo) : feats;
-  setSourceData(map, evId(t, 'grp'), fc(shown));
-  setSourceData(map, evId(t, 'raw'), fc(shown));
+// Lage zu einem Zeitpunkt
+function showEvents(map: MapLibreMap, raw: RawSet, tests: TestFire[], hoursAgo: number) {
+  const at = Date.now() - hoursAgo * 3_600_000;
+  const dots: Record<string, object[]> = {};
+  const rings: Record<string, object[]> = {};
+  const add = (list: Record<string, object[]>, type: string, f: object) => (list[type] ??= []).push(f);
+  for (const f of [...raw.active, ...raw.ended]) {
+    const { ended_ts: endedTs, ...p } = f.properties;
+    const a = Date.parse(String(p.ts)), b = Date.parse(String(p.valid_until));
+    if (hoursAgo > 0 && a > at) continue;
+    const end = endedTs ? Date.parse(String(endedTs)) : b;
+    if (hoursAgo > 0 ? at < end : !endedTs) {
+      add(dots, String(p.type), { ...f, properties: { ...p, life: b > a ? Math.min(Math.max((at - a) / (b - a), 0), 1) : 0 } });
+    } else {
+      add(rings, String(p.type), f);
+    }
+  }
+  for (const t of tests) if (hoursAgo <= 0 || Date.parse(t.at) <= at) add(dots, 'fire', testFeature(t));
+  for (const t of EVENT_TYPES) {
+    setSourceData(map, evId(t, 'grp'), fc(dots[t.id] ?? []));
+    setSourceData(map, evId(t, 'raw'), fc(dots[t.id] ?? []));
+    setSourceData(map, endedId(t, 'grp'), fc(rings[t.id] ?? []));
+    setSourceData(map, endedId(t, 'raw'), fc(rings[t.id] ?? []));
+  }
 }
 
 function toItem(f: RawEvent, ended: boolean): EventItem {
@@ -544,50 +563,24 @@ function toItem(f: RawEvent, ended: boolean): EventItem {
 const minorQuery = (minor: boolean) => (minor ? '?minor=true' : '');
 
 // Ereignisse holen
-async function loadEvents(map: MapLibreMap, minor: boolean):
-  Promise<{ counts: Record<string, number>; items: EventItem[]; fires: FireFeature[]; ended: EventItem[] }> {
+async function loadEvents(minor: boolean):
+  Promise<{ counts: Record<string, number>; items: EventItem[]; raw: RawSet; ended: EventItem[] }> {
   const res = await fetch(`${API}/events${minorQuery(minor)}`);
   if (!res.ok) throw new Error(String(res.status));
-  const data = await res.json();
-  const ended = await loadEnded(map, minor);
+  const active: RawEvent[] = (await res.json()).features;
+  const ended = await loadEnded(minor);
   const counts: Record<string, number> = {};
-  const items: EventItem[] = [];
-  let fires: FireFeature[] = [];
-  // Alter und Haltbarkeit
-  const nowMs = Date.now();
-  for (const t of EVENT_TYPES) {
-    const feats = data.features.filter((f: { properties: { type: string } }) => f.properties.type === t.id);
-    counts[t.id] = feats.length;
-    for (const f of feats) {
-      const a = Date.parse(f.properties.ts), b = Date.parse(f.properties.valid_until);
-      f.properties.life = b > a ? Math.min(Math.max((nowMs - a) / (b - a), 0), 1) : 0;
-      f.properties.ageH = (nowMs - a) / 3_600_000;
-      items.push(toItem(f, false));
-    }
-    if (t === EVENT_TYPES[0]) {
-      fires = feats;
-      continue;
-    }
-    setSourceData(map, evId(t, 'grp'), fc(feats));
-    setSourceData(map, evId(t, 'raw'), fc(feats));
-  }
-  return { counts, items, fires, ended };
+  for (const t of EVENT_TYPES) counts[t.id] = active.filter((f) => f.properties.type === t.id).length;
+  return { counts, items: active.map((f) => toItem(f, false)), raw: { active, ended }, ended: ended.map((f) => toItem(f, true)) };
 }
 
-async function loadEnded(map: MapLibreMap, minor: boolean): Promise<EventItem[]> {
-  let feats: RawEvent[] = [];
+async function loadEnded(minor: boolean): Promise<RawEvent[]> {
   try {
     const res = await fetch(`${API}/events/ended${minorQuery(minor)}`);
-    if (res.ok) feats = (await res.json()).features;
+    return res.ok ? (await res.json()).features : [];
   } catch {
-    feats = [];
+    return [];
   }
-  for (const t of EVENT_TYPES) {
-    const mine = feats.filter((f) => f.properties.type === t.id);
-    setSourceData(map, endedId(t, 'grp'), fc(mine));
-    setSourceData(map, endedId(t, 'raw'), fc(mine));
-  }
-  return feats.map((f) => toItem(f, true));
 }
 
 // Hauptkomponente
@@ -615,7 +608,7 @@ export default function HazardMap() {
   const [windGrid, setWindGrid] = useState<WindSource[]>([]);
   const [replayStep, setReplayStep] = useState(REPLAY_HOURS);
   const [replayPlaying, setReplayPlaying] = useState(false);
-  const fireFeats = useRef<FireFeature[]>([]);
+  const rawEvents = useRef<RawSet>({ active: [], ended: [] });
   const replayRef = useRef(0);
   const routeOk = useRef(false);
   const [simSpeed, setSimSpeed] = useState(SIM_SPEED.start);
@@ -725,13 +718,13 @@ export default function HazardMap() {
           const mine = ++seq;
           try {
             const [loaded, status] = await Promise.all([
-              loadEvents(map, minorRef.current), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
+              loadEvents(minorRef.current), fetch(`${API}/status`).then((r) => r.json()).catch(() => null)]);
             if (!alive || mine !== seq) return;
             setCounts(loaded.counts);
             setEvents(loaded.items);
             setEndedEvents(loaded.ended);
-            fireFeats.current = loaded.fires;
-            showFires(map, [...loaded.fires, ...testRef.current.map(testFeature)], replayRef.current);
+            rawEvents.current = loaded.raw;
+            showEvents(map, loaded.raw, testRef.current, replayRef.current);
             setLastCheck(status?.last_ingest ?? null);
             setNow(Date.now());
             setReachable(true);
@@ -972,7 +965,7 @@ export default function HazardMap() {
   useEffect(() => {
     testRef.current = testFires;
     const map = mapRef.current;
-    if (map && ready) showFires(map, [...fireFeats.current, ...testFires.map(testFeature)], replayAgo);
+    if (map && ready) showEvents(map, rawEvents.current, testFires, replayAgo);
   }, [ready, replayAgo, testFires]);
 
   // Test-Brände setzen
@@ -989,7 +982,7 @@ export default function HazardMap() {
         setReplayPlaying(false);
         return REPLAY_HOURS;
       }
-      return Math.min(s + 0.4, REPLAY_HOURS);
+      return Math.min(s + 1, REPLAY_HOURS);
     }), 90);
     return () => clearInterval(t);
   }, [replayPlaying]);

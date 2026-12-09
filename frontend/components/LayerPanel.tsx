@@ -351,9 +351,9 @@ export default function LayerPanel(p: Props) {
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>More options</div>
-          <Row label="Show minor events" icon={<Icon name="spark" />} checked={on.minor} onChange={(v) => set('minor', v)} />
           <Row label="Group nearby points" icon={<Icon name="group" />} checked={on.group} onChange={(v) => set('group', v)} />
-          <Row label="Fire replay" icon={<Icon name="history" />} checked={on.replay}
+          <Row label="Show minor events" icon={<Icon name="spark" />} checked={on.minor} onChange={(v) => set('minor', v)} />
+          <Row label="Replay" icon={<Icon name="history" />} checked={on.replay}
             onChange={(v) => set('replay', v)} />
           {on.replay && (
             <div className={styles.sub}>
@@ -364,7 +364,7 @@ export default function LayerPanel(p: Props) {
                 }} aria-label={p.replayPlaying ? 'Pause replay' : 'Play replay'}>
                   <Icon name={p.replayPlaying ? 'pause' : 'play'} size={14} />
                 </button>
-                <input className={styles.slider} type="range" min={0} max={REPLAY_HOURS} step={0.5}
+                <input className={styles.slider} type="range" min={0} max={REPLAY_HOURS} step={1}
                   value={p.replayStep} aria-label="Replay time"
                   onChange={(e) => { p.setReplayPlaying(false); p.setReplayStep(Number(e.target.value)); }} />
               </div>

@@ -123,6 +123,7 @@ QUAKES = {'data': [
     {'time': '2026-12-01T10:00:00', 'lat': '36.6', 'lon': '-7.7', 'magnitud': '3.2', 'obsRegion': 'Golfo de Cádiz', 'depth': 10},
     {'time': '2026-12-01T09:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '2.0', 'obsRegion': 'E Mafra', 'depth': None},
     {'time': '2026-12-01T08:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '1.9', 'obsRegion': 'klein'},
+    {'time': '2026-12-01T08:10:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '2.5', 'obsRegion': 'Grenze'},
     {'time': '2026-12-01T08:30:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '1.4', 'obsRegion': 'zu schwach'},
     {'time': '2026-12-01T07:00:00', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '-99.0', 'obsRegion': 'ohne Stärke'},
     {'time': '2026-12-01T06:00:00', 'lat': '38.4', 'lon': '-29.7', 'magnitud': '3.0', 'obsRegion': 'Azoren'},
@@ -131,11 +132,11 @@ QUAKES = {'data': [
     {'time': 'kaputt', 'lat': '38.9', 'lon': '-9.2', 'magnitud': '3.0'}, {'kaputt': 1}]}
 
 
-def test_erdbeben_ab_staerke_1_5_im_gebiet_unter_2_ist_klein(monkeypatch):
+def test_erdbeben_ab_staerke_1_5_im_gebiet_unter_2_5_ist_klein(monkeypatch):
     monkeypatch.setattr(quakes.httpx, 'get', lambda url, params=None, timeout=None: Resp(QUAKES))
     out = quakes.fetch(NOW)
-    assert sorted(e.severity for e in out) == [1.9, 2.0, 3.2]
-    assert {e.severity: e.minor for e in out} == {1.9: True, 2.0: False, 3.2: False}
+    assert sorted(e.severity for e in out) == [1.9, 2.0, 2.5, 3.2]
+    assert {e.severity: e.minor for e in out} == {1.9: True, 2.0: True, 2.5: False, 3.2: False}
     q = next(e for e in out if e.severity == 3.2)
     assert q.type == 'earthquake' and q.source == quakes.SEISMIC and q.id.startswith('ipma-quake-2026-12-01T10:00:00')
     assert q.props == {'place': 'Golfo de Cádiz', 'depth_km': 10.0}
