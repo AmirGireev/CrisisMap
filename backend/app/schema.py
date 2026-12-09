@@ -172,6 +172,7 @@ class ValidationCase(Strict):
     unburnt_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
     real: dict
     modeled: dict
+    modeled_likely: dict
     source: str = Field(min_length=1, max_length=200)
     estimate: Literal[True] = True
 

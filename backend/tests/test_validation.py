@@ -95,7 +95,8 @@ def test_endpunkt_liefert_faelle(sample_file):
     assert r['available'] is True and len(r['cases']) == 1
     c = r['cases'][0]
     assert c['estimate'] is True
-    assert shape(c['real']).is_valid and shape(c['modeled']).is_valid
+    assert shape(c['real']).is_valid and shape(c['modeled']).is_valid and shape(c['modeled_likely']).is_valid
+    assert shape(c['modeled']).contains(shape(c['modeled_likely']).buffer(-1e-4))
 
 
 def test_endpunkt_ohne_datei(tmp_path, monkeypatch):

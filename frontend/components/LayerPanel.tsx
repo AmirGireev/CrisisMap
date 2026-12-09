@@ -206,9 +206,12 @@ function ValidationPanel({ cases, summary, onFlyTo }: { cases: ValidationCase[] 
           Real burned area
         </span>
         <span className={styles.chip}>
-          <span className={`${styles.swatch} ${styles.swatchSquare}`}
-            style={{ background: 'rgba(28,126,214,0.25)', border: `2px dashed ${VALIDATION_MODEL}` }} />
-          Our estimate
+          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: ZONE_LEGEND.likely }} />
+          Likely zone (estimate)
+        </span>
+        <span className={styles.chip}>
+          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: ZONE_LEGEND.possible }} />
+          Possible zone (estimate)
         </span>
       </div>
       {cases.map((c) => (
@@ -217,7 +220,7 @@ function ValidationPanel({ cases, summary, onFlyTo }: { cases: ValidationCase[] 
           <span className={styles.eventText}>
             <span className={styles.eventTitle}>{c.name}</span>
             <span className={styles.eventMeta}>
-              {c.covered_pct}% of the real area covered · {c.unburnt_pct}% of the estimate did not burn
+              {c.covered_pct}% of the real area covered by the possible zone · {c.unburnt_pct}% of it did not burn
             </span>
           </span>
         </button>

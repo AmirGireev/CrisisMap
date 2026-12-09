@@ -95,6 +95,7 @@ export interface ValidationCase {
   unburnt_pct: number;
   real: Geometry;
   modeled: Geometry;
+  modeled_likely: Geometry;
   source: string;
   estimate: true;
 }

@@ -195,7 +195,7 @@ export const EVENT_TYPES: EventLayerType[] = [
 
 // Prüfung alter Brände
 export const VALIDATION_REAL = '#343a40';
-export const VALIDATION_MODEL = '#1c7ed6';
+export const VALIDATION_MODEL = '#c92a2a';
 
 export function accuracyFocus(cases: ValidationCase[] | null): Focus[] {
   return (cases ?? []).map((c) => ({ lat: c.lat, lon: c.lon }));
@@ -211,7 +211,7 @@ export function accuracyText(cases: ValidationCase[] | null, summary?: Benchmark
   return `Accuracy check (estimate): we replayed ${cases.length} past fires, small and large, with the real wind of that day and compared `
     + `our zone with the area that really burned. ${lines.join(' ')} The real area is the final burn of each fire, `
     + `our zone covers as many hours as the fire lasted, so the model is a rough guide.${avg} `
-    + 'The map now shows the real area (dark) and our estimate (blue).';
+    + 'The map now shows the real area (dark) with our likely zone and possible zone (red).';
 }
 
 export const PROTECTED_COLOR = '#1b7a3a';

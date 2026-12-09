@@ -46,10 +46,15 @@ def compare(real, modeled):
 
 
 # Zone aus Startpunkt und Wind
-def model_zone(lat, lon, winds, hours=HOURS, dry=1.0):
+def model_zones(lat, lon, winds, hours=HOURS, dry=1.0):
     cluster = fire_clusters([{'lat': lat, 'lon': lon, 'severity': 1, 'ts': None}])[0]
-    _, possible, _ = zones(cluster, winds, hours, dry)
-    return possible
+    likely, possible, _ = zones(cluster, winds, hours, dry)
+    return likely, possible
+
+
+# Nur mögliche Zone
+def model_zone(lat, lon, winds, hours=HOURS, dry=1.0):
+    return model_zones(lat, lon, winds, hours, dry)[1]
 
 
 # Kleiner speichern
@@ -59,15 +64,15 @@ def _round(geom):
 
 # Einen Fall bauen
 def build_case(meta, real, winds, simplify=0.0008, codes=None):
-    zone = model_zone(meta['lat'], meta['lon'], winds, HOURS, fwi.dry_factor(codes, PARAMS.g_ffmc, PARAMS.g_bui))
+    likely, zone = model_zones(meta['lat'], meta['lon'], winds, HOURS, fwi.dry_factor(codes, PARAMS.g_ffmc, PARAMS.g_bui))
     scores = compare(real, zone)
     speed, wind_from = mean_wind(winds, HOURS)
     return {'id': meta['id'], 'name': meta['name'], 'start': meta['start'], 'lat': meta['lat'], 'lon': meta['lon'],
             'hours': HOURS, 'wind_kmh': round(speed, 1), 'wind_from': round(wind_from),
             'real_km2': round(scores['real_km2'], 1), 'estimate_km2': round(scores['estimate_km2'], 1),
             'covered_pct': round(scores['covered_pct']), 'unburnt_pct': round(scores['unburnt_pct']),
-            'real': mapping(_round(real.simplify(simplify))), 'modeled': mapping(_round(zone)), 'source': meta['source'],
-            'estimate': True}
+            'real': mapping(_round(real.simplify(simplify))), 'modeled': mapping(_round(zone)),
+            'modeled_likely': mapping(_round(likely)), 'source': meta['source'], 'estimate': True}
 
 
 # Fall aus einem Brand der Test-Dateien (Zone über die echte Dauer)
@@ -75,7 +80,8 @@ def build_fire_case(fire, wind='best_match', simplify=0.0008):
     real = shape(fire['real'])
     winds = [tuple(w) for w in fire['winds'][wind]]
     clusters = fire_clusters([{**h, 'ts': None} for h in fire['hotspots']])
-    zone = unary_union([zones(c, winds, fire['hours'], 1.0)[1] for c in clusters])
+    parts = [zones(c, winds, fire['hours'], 1.0) for c in clusters]
+    likely, zone = unary_union([p[0] for p in parts]), unary_union([p[1] for p in parts])
     scores = compare(real, zone)
     speed, wind_from = mean_wind(winds, fire['hours'])
     centre = MultiPoint([(h['lon'], h['lat']) for h in fire['hotspots']]).centroid
@@ -86,7 +92,7 @@ def build_fire_case(fire, wind='best_match', simplify=0.0008):
             'wind_from': round(wind_from), 'real_km2': round(scores['real_km2'], 1),
             'estimate_km2': round(scores['estimate_km2'], 1), 'covered_pct': round(scores['covered_pct']),
             'unburnt_pct': round(scores['unburnt_pct']), 'real': mapping(_round(real.simplify(simplify))),
-            'modeled': mapping(_round(zone)), 'source': SOURCE, 'estimate': True}
+            'modeled': mapping(_round(zone)), 'modeled_likely': mapping(_round(likely)), 'source': SOURCE, 'estimate': True}
 
 
 # Durchschnitt lesen
@@ -109,4 +115,5 @@ def load():
     for c in cases:
         shape(c['real'])
         shape(c['modeled'])
+        shape(c['modeled_likely'])
     return cases

@@ -41,6 +41,7 @@ const IS_POINT = ['==', ['geometry-type'], 'Point'];
 const IS_END = ['has', 'end'];
 const HIDDEN = { visibility: 'none' } as const;
 const VALIDATION_LAYERS = ['validation-real', 'validation-real-line', 'validation-model', 'validation-model-line',
+  'validation-likely', 'validation-likely-line',
   'validation-start'];
 
 type RawSet = { active: RawEvent[]; ended: RawEvent[] };
@@ -303,15 +304,19 @@ function addOverlayLayers(map: MapLibreMap) {
   addHatchImage(map);
   addArrowImage(map);
   // Echte und berechnete Fläche
-  for (const id of ['validation-real', 'validation-model', 'validation-start']) map.addSource(id, { type: 'geojson', data: fc([]) });
+  for (const id of ['validation-real', 'validation-model', 'validation-likely', 'validation-start']) map.addSource(id, { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'validation-real', type: 'fill', source: 'validation-real', layout: HIDDEN,
     paint: { 'fill-color': VALIDATION_REAL, 'fill-opacity': 0.5 } });
   map.addLayer({ id: 'validation-real-line', type: 'line', source: 'validation-real', layout: HIDDEN,
     paint: { 'line-color': '#212529', 'line-width': 1.6 } });
   map.addLayer({ id: 'validation-model', type: 'fill', source: 'validation-model', layout: HIDDEN,
-    paint: { 'fill-color': VALIDATION_MODEL, 'fill-opacity': 0.25 } });
+    paint: { 'fill-color': ZONE_FILLS[0][1], 'fill-opacity': ZONE_FILLS[0][2] } });
   map.addLayer({ id: 'validation-model-line', type: 'line', source: 'validation-model', layout: HIDDEN,
-    paint: { 'line-color': '#1864ab', 'line-width': 2.2, 'line-dasharray': [3, 2] } });
+    paint: { 'line-color': VALIDATION_MODEL, 'line-width': 2, 'line-dasharray': [3, 2] } });
+  map.addLayer({ id: 'validation-likely', type: 'fill', source: 'validation-likely', layout: HIDDEN,
+    paint: { 'fill-color': ZONE_FILLS[1][1], 'fill-opacity': ZONE_FILLS[1][2] } });
+  map.addLayer({ id: 'validation-likely-line', type: 'line', source: 'validation-likely', layout: HIDDEN,
+    paint: { 'line-color': VALIDATION_MODEL, 'line-width': 1.6 } });
   map.addLayer({ id: 'validation-start', type: 'circle', source: 'validation-start', layout: HIDDEN,
     paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#212529', 'circle-stroke-width': 2 } });
   map.addSource('protected', { type: 'geojson', data: fc([]) });
@@ -1134,6 +1139,7 @@ export default function HazardMap() {
       setAccuracySummary(r.summary ?? null);
       setSourceData(map, 'validation-real', fc(cases.map((c) => part(c.real, c.id))));
       setSourceData(map, 'validation-model', fc(cases.map((c) => part(c.modeled, c.id))));
+      setSourceData(map, 'validation-likely', fc(cases.map((c) => part(c.modeled_likely, c.id))));
       setSourceData(map, 'validation-start', fc(cases.map((c) => pointFeature(c.lon, c.lat))));
     }).catch(() => { if (alive) setValidation([]); });
     return () => { alive = false; };
