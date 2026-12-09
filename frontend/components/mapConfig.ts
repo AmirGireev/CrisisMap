@@ -211,7 +211,7 @@ export function accuracyText(cases: ValidationCase[] | null, summary?: Benchmark
   return `Accuracy check (estimate): we replayed ${cases.length} past fires, small and large, with the real wind of that day and compared `
     + `our zone with the area that really burned. ${lines.join(' ')} The real area is the final burn of each fire, `
     + `our zone covers as many hours as the fire lasted, so the model is a rough guide.${avg} `
-    + 'The map now shows the real area (dark) with our likely zone and possible zone (red).';
+    + 'The map now shows the real area (dark) with our likely zone and possible zone.';
 }
 
 export const PROTECTED_COLOR = '#1b7a3a';

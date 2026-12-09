@@ -15,7 +15,7 @@ import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapSt
 import {
   API, DEFAULT_ON, aiEnabled, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
-  replayLabel, ZONE_FILLS, stormInfo, timeAgo, uniqueAlerts, VALIDATION_MODEL, VALIDATION_REAL,
+  replayLabel, ZONE_FILLS, stormInfo, timeAgo, uniqueAlerts, VALIDATION_REAL,
   type AiEvent, type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
@@ -40,8 +40,8 @@ const IS_LINE = ['==', ['geometry-type'], 'LineString'];
 const IS_POINT = ['==', ['geometry-type'], 'Point'];
 const IS_END = ['has', 'end'];
 const HIDDEN = { visibility: 'none' } as const;
-const VALIDATION_LAYERS = ['validation-real', 'validation-real-line', 'validation-model', 'validation-model-line',
-  'validation-likely', 'validation-likely-line',
+const VALIDATION_LAYERS = ['validation-real', 'validation-real-line', ...ZONE_FILLS.map(([id]) => `validation-${id}`),
+  'validation-model-line',
   'validation-start'];
 
 type RawSet = { active: RawEvent[]; ended: RawEvent[] };
@@ -304,19 +304,19 @@ function addOverlayLayers(map: MapLibreMap) {
   addHatchImage(map);
   addArrowImage(map);
   // Echte und berechnete Fläche
-  for (const id of ['validation-real', 'validation-model', 'validation-likely', 'validation-start']) map.addSource(id, { type: 'geojson', data: fc([]) });
+  for (const id of ['validation-real', 'validation-model', 'validation-zones', 'validation-start']) map.addSource(id, { type: 'geojson', data: fc([]) });
   map.addLayer({ id: 'validation-real', type: 'fill', source: 'validation-real', layout: HIDDEN,
     paint: { 'fill-color': VALIDATION_REAL, 'fill-opacity': 0.5 } });
   map.addLayer({ id: 'validation-real-line', type: 'line', source: 'validation-real', layout: HIDDEN,
     paint: { 'line-color': '#212529', 'line-width': 1.6 } });
-  map.addLayer({ id: 'validation-model', type: 'fill', source: 'validation-model', layout: HIDDEN,
-    paint: { 'fill-color': ZONE_FILLS[0][1], 'fill-opacity': ZONE_FILLS[0][2] } });
+  // Zonen wie im Forecast
+  for (const [id, color, opacity] of ZONE_FILLS) {
+    map.addLayer({ id: `validation-${id}`, type: 'fill', source: 'validation-zones', layout: HIDDEN,
+      filter: ['==', ['get', 'band'], id.replace('zones-', '')],
+      paint: { 'fill-color': color, 'fill-opacity': opacity } });
+  }
   map.addLayer({ id: 'validation-model-line', type: 'line', source: 'validation-model', layout: HIDDEN,
-    paint: { 'line-color': VALIDATION_MODEL, 'line-width': 2, 'line-dasharray': [3, 2] } });
-  map.addLayer({ id: 'validation-likely', type: 'fill', source: 'validation-likely', layout: HIDDEN,
-    paint: { 'fill-color': ZONE_FILLS[1][1], 'fill-opacity': ZONE_FILLS[1][2] } });
-  map.addLayer({ id: 'validation-likely-line', type: 'line', source: 'validation-likely', layout: HIDDEN,
-    paint: { 'line-color': VALIDATION_MODEL, 'line-width': 1.6 } });
+    paint: { 'line-color': '#d6336c', 'line-width': 1.4, 'line-opacity': 0.85, 'line-dasharray': [3, 2] } });
   map.addLayer({ id: 'validation-start', type: 'circle', source: 'validation-start', layout: HIDDEN,
     paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#212529', 'circle-stroke-width': 2 } });
   map.addSource('protected', { type: 'geojson', data: fc([]) });
@@ -1139,7 +1139,10 @@ export default function HazardMap() {
       setAccuracySummary(r.summary ?? null);
       setSourceData(map, 'validation-real', fc(cases.map((c) => part(c.real, c.id))));
       setSourceData(map, 'validation-model', fc(cases.map((c) => part(c.modeled, c.id))));
-      setSourceData(map, 'validation-likely', fc(cases.map((c) => part(c.modeled_likely, c.id))));
+      const bands = cases.flatMap((c) => [
+        { type: 'Feature', properties: { id: c.id, band: 'possible', hours: 0 }, geometry: c.modeled },
+        { type: 'Feature', properties: { id: c.id, band: 'core', hours: 0 }, geometry: c.modeled_likely }]);
+      setSourceData(map, 'validation-zones', fc(withExtras({ type: 'FeatureCollection', features: bands } as never).zones.features));
       setSourceData(map, 'validation-start', fc(cases.map((c) => pointFeature(c.lon, c.lat))));
     }).catch(() => { if (alive) setValidation([]); });
     return () => { alive = false; };
