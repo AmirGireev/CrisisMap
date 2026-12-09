@@ -6,7 +6,7 @@ import styles from './LayerPanel.module.css';
 import {
   EVENT_TYPES, HOURS, HOUR_LABELS, PLACE_COLOR, PLACE_LABEL, REPLAY_HOURS, SIM_SPEED, SIM_TURN,
   MAX_TEST_FIRES, clockTime, isOneOff, speedText, timeAgo, turnText, uniqueAlerts, windText,
-  VALIDATION_MODEL, VALIDATION_REAL,
+  VALIDATION_MODEL, VALIDATION_REAL, ZONE_LEGEND,
   type EventGroup, type EventLayerType, type ProtectedInfo, type TestFire, type Toggles, type WindInfo,
 } from './mapConfig';
 import type { BenchmarkSummary, ValidationCase } from '../lib/hazardModel';
@@ -182,7 +182,7 @@ function SimPanel({ sim, setSim }: { sim: Sim; setSim: (speed: number, turn: num
       <button className={styles.reset} onClick={() => setSim(SIM_SPEED.start, SIM_TURN.start)}>Reset</button>
       <div className={styles.chips}>
         <span className={styles.chip}>
-          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(224,49,49,0.55)' }} />
+          <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: ZONE_LEGEND.sim }} />
           New zone
         </span>
         <span className={styles.chip}>
@@ -314,11 +314,11 @@ export default function LayerPanel(p: Props) {
               )}
               <div className={styles.chips}>
                 <span className={styles.chip}>
-                  <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(224,49,49,0.55)' }} />
+                  <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: ZONE_LEGEND.likely }} />
                   Likely zone (estimate)
                 </span>
                 <span className={styles.chip}>
-                  <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: 'rgba(250,82,82,0.3)' }} />
+                  <span className={`${styles.swatch} ${styles.swatchSquare}`} style={{ background: ZONE_LEGEND.possible }} />
                   Possible zone (estimate)
                 </span>
               </div>

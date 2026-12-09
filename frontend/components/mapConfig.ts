@@ -215,6 +215,28 @@ export function accuracyText(cases: ValidationCase[] | null, summary?: Benchmark
 }
 
 export const PROTECTED_COLOR = '#1b7a3a';
+
+// Zonen-Füllungen
+export const ZONE_FILLS = [['zones-possible', '#fa5252', 0.16], ['zones-core', '#e03131', 0.24],
+  ['zones-core1', '#e03131', 0.12], ['zones-core2', '#c92a2a', 0.14]] as const;
+
+// Echte Kartenfarbe
+function blend(layers: readonly (readonly [string, number])[]): string {
+  const rgb = [255, 255, 255];
+  for (const [hex, a] of layers) {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (let i = 0; i < 3; i++) rgb[i] = rgb[i] * (1 - a) + c[i] * a;
+  }
+  return `rgb(${rgb.map(Math.round).join(',')})`;
+}
+
+// Legende wie Karte
+const [POSSIBLE, CORE, CORE1, CORE2] = ZONE_FILLS.map(([, hex, a]) => [hex, a] as const);
+export const ZONE_LEGEND = {
+  possible: blend([POSSIBLE]),
+  sim: blend([['#fa5252', 0.2], ['#e03131', 0.34]]),
+  likely: `linear-gradient(135deg, ${blend([POSSIBLE, CORE])}, ${blend([POSSIBLE, CORE, CORE1, CORE2])})`,
+};
 export const ROUTE_COLOR = '#2b8a3e';
 
 export const PLACE_COLOR: Record<string, string> = {

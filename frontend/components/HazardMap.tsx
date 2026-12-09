@@ -15,7 +15,7 @@ import { FAR_LINE, FAR_OPACITY, OUTLINE, OUTLINE_WIDTH, OUTSIDE_WATER, loadMapSt
 import {
   API, DEFAULT_ON, aiEnabled, EVENT_TYPES, HOURS, LAND, PLACE_COLOR, PLACE_LABEL, PROTECTED_COLOR, REPLAY_HOURS, ROUTE_COLOR,
   MAX_TEST_FIRES, SIM_SPEED, SIM_TURN, STALE_MIN, fc, fullTime, groupEvents, hasStormInfo, isOneOff, leaveText, placeName,
-  replayLabel, stormInfo, timeAgo, uniqueAlerts, VALIDATION_MODEL, VALIDATION_REAL,
+  replayLabel, ZONE_FILLS, stormInfo, timeAgo, uniqueAlerts, VALIDATION_MODEL, VALIDATION_REAL,
   type AiEvent, type EventGroup, type EventItem, type EventLayerType, type Place, type ProtectedInfo, type RouteInfo, type SimResult,
   type TestFire, type Toggles, type WarningsResult, type WindSource,
 } from './mapConfig';
@@ -322,8 +322,7 @@ function addOverlayLayers(map: MapLibreMap) {
 
   map.addSource('zones', { type: 'geojson', data: fc([]) });
   map.addSource('zone-outlines', { type: 'geojson', data: fc([]) });
-  for (const [id, color, opacity] of [['zones-possible', '#fa5252', 0.16], ['zones-core', '#e03131', 0.24],
-    ['zones-core1', '#e03131', 0.12], ['zones-core2', '#c92a2a', 0.14]] as const) {
+  for (const [id, color, opacity] of ZONE_FILLS) {
     map.addLayer({ id, type: 'fill', source: 'zones', layout: HIDDEN,
       paint: { 'fill-color': color, 'fill-opacity': opacity } });
   }
