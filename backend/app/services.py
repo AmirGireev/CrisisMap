@@ -4,7 +4,7 @@ from shapely.ops import unary_union
 
 from app.models.clusters import fire_clusters
 from app.models import fwi
-from app.models.fire_spread import PARAMS, band, mean_wind
+from app.models.fire_spread import PARAMS, mean_wind, zones
 from app.models.weather import fire_weather, wind_forecast
 
 MAX_CLUSTERS = 20
@@ -35,7 +35,7 @@ def build_forecast(points, hours=(0, 3, 6, 12), speed_factor=1.0, turn_deg=0.0):
         winds = [(s * speed_factor, (d + turn_deg) % 360) for s, d in raw]
         dry = dryness(c)
         for h in hours:
-            core, possible, wind_from = band(cl, winds, h, dry)
+            core, possible, wind_from = zones(cl, winds, h, dry)
             feats.append({'cluster': cl['id'], 'hours': h, 'poly': possible, 'core': core,
                           'origin': (c.x, c.y), 'spread_bearing': (wind_from + 180) % 360,
                           'wind_kmh': mean_wind(winds, h)[0], 'wind_from': wind_from})

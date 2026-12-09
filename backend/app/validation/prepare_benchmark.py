@@ -109,7 +109,7 @@ def fetch_hotspots(real, start, end, key):
 def fetch_wind(model, lat, lon, t0):
     day = t0.date()
     params = {'latitude': round(lat, 1), 'longitude': round(lon, 1), 'start_date': day.isoformat(),
-              'end_date': (day + timedelta(days=1)).isoformat(), 'hourly': 'wind_speed_10m,wind_direction_10m',
+              'end_date': (day + timedelta(days=1 + (t0.hour + WIND_HOURS) // 24)).isoformat(), 'hourly': 'wind_speed_10m,wind_direction_10m',
               'wind_speed_unit': 'kmh'}
     if model == 'era5':
         h = get(ERA5, **params).json()['hourly']

@@ -1,7 +1,7 @@
 {
- "n": 26,
+ "n": 55,
  "wind": "best_match",
  "covered_pct": 100.0,
- "unburnt_pct": 98.7,
- "iou_pct": 1.2
+ "unburnt_pct": 96.1,
+ "iou_pct": 3.9
 }

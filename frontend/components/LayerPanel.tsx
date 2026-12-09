@@ -228,7 +228,7 @@ function ValidationPanel({ cases, summary, onFlyTo }: { cases: ValidationCase[] 
         </div>
       )}
       <div className={styles.note}>
-        Estimate: {cases[0].hours} h possible zone with the real wind of that day. Real area: ICNF (final burn after several days).
+        Estimate: possible zone for as many hours as each fire lasted, with the real wind of that day. Real area: ICNF (final burn).
       </div>
     </div>
   );

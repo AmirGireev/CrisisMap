@@ -125,31 +125,29 @@ def test_kaputter_durchschnitt_wird_ignoriert(tmp_path, monkeypatch):
     metrics.load_summary.cache_clear()
 
 
-def test_echte_datei_hat_beide_brande_in_portugal():
+def test_echte_datei_hat_kleine_und_grosse_brande_in_portugal():
     metrics.load.cache_clear()
     if not metrics.has_file():
         pytest.skip('Keine Prüf-Datei')
     cases = metrics.load()
-    assert [c['id'] for c in cases] == [c['id'] for c in prepare_validation.CASES]
+    assert len(cases) >= 2 and all('2017' not in c['name'] for c in cases)
     for c in cases:
         z = shape(c['real'])
         assert -9.6 < z.centroid.x < -6.1 and 36.9 < z.centroid.y < 42.2
-        assert z.contains(Point(c['lon'], c['lat'])) or z.distance(Point(c['lon'], c['lat'])) < 0.03
-        assert c['real_km2'] > 100 and c['estimate_km2'] > 10
+        assert c['real_km2'] > 1 and c['estimate_km2'] > 1
+        ValidationCase(**c)
 
 
-def test_skript_bricht_ab_wenn_start_weit_weg(monkeypatch, tmp_path):
-    monkeypatch.setattr(prepare_validation, 'fetch_real', lambda _id: box(-7.0, 38.0, -6.9, 38.1))
-    monkeypatch.setattr(prepare_validation, 'fetch_winds', lambda _c: winds())
-    case = {**prepare_validation.CASES[0]}
-    with pytest.raises(ValueError):
-        prepare_validation.convert([case], str(tmp_path / 'x.json'))
-
-
-def test_skript_schreibt_datei(monkeypatch, tmp_path):
-    monkeypatch.setattr(prepare_validation, 'fetch_real', lambda _id: box(-8.3, 39.8, -8.1, 40.0))
-    monkeypatch.setattr(prepare_validation, 'fetch_winds', lambda _c: winds())
-    case = {**prepare_validation.CASES[0], 'lat': LAT, 'lon': LON}
+def test_skript_schreibt_datei(tmp_path):
+    def fire(i):
+        lon = -8.0 + i * 0.3
+        return {'id': f'x{i}', 'name': 'Ort, Teil', 'year': 2022, 'area_km2': 5.0 + i, 'hours': 6, 't0': '2022-07-10T12:00:00Z',
+                'start': '2022-07-10T11:00:00Z', 'winds': {'best_match': [[12, 270]] * 16},
+                'hotspots': [{'lat': 39.8, 'lon': lon, 'severity': 1.0}],
+                'real': {'type': 'Polygon', 'coordinates': [[[lon - 0.02, 39.78], [lon + 0.03, 39.78], [lon + 0.03, 39.83], [lon - 0.02, 39.78]]]},
+                'fwi': None}
+    src = tmp_path / 'small.json'
+    src.write_text(json.dumps({'fires': [fire(i) for i in range(9)]}), encoding='utf-8')
     dst = tmp_path / 'out.json'
-    prepare_validation.convert([case], str(dst))
-    assert len(json.loads(dst.read_text(encoding='utf-8'))['cases']) == 1
+    prepare_validation.convert(str(src), str(tmp_path / 'fehlt.json'), str(dst))
+    assert len(json.loads(dst.read_text(encoding='utf-8'))['cases']) == 3

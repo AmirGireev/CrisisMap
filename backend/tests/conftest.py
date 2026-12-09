@@ -11,6 +11,7 @@ from shapely.geometry import box, mapping
 
 # Tests nutzen immer die Grundwerte des Modells, nie die eingestellte Datei
 os.environ['MODEL_PARAMS_FILE'] = os.path.join(os.path.dirname(__file__), 'keine_werte.json')
+os.environ['ZONE_SCALES_FILE'] = os.path.join(os.path.dirname(__file__), 'keine_zonen.json')
 
 from app import db, services  # noqa: E402
 from app.protected import natura as natura_mod  # noqa: E402

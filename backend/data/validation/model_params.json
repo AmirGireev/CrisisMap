@@ -1,0 +1,8 @@
+{
+ "k_base": 0.0166,
+ "k_wind": 0.0249,
+ "g_ffmc": 0.0,
+ "g_bui": 0.0,
+ "dir_scale": 0.2,
+ "spd_scale": 0.2
+}

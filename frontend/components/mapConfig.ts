@@ -208,9 +208,9 @@ export function accuracyText(cases: ValidationCase[] | null, summary?: Benchmark
     + `and ${c.unburnt_pct}% of the zone did not burn.`);
   const avg = summary ? ` Over ${summary.n} other past fires (not used for tuning) the zone covered a median of ${Math.round(summary.covered_pct)}% `
     + `of the real burned area and ${Math.round(summary.unburnt_pct)}% of the zone did not burn.` : '';
-  return `Accuracy check (estimate): we replayed ${cases.length} big past fires with the real wind of that day and compared `
-    + `our zone with the area that really burned. ${lines.join(' ')} The real area is the final burn after several days, `
-    + `our zone only covers the first ${cases[0].hours} hours, so the model is a rough guide.${avg} `
+  return `Accuracy check (estimate): we replayed ${cases.length} past fires, small and large, with the real wind of that day and compared `
+    + `our zone with the area that really burned. ${lines.join(' ')} The real area is the final burn of each fire, `
+    + `our zone covers as many hours as the fire lasted, so the model is a rough guide.${avg} `
     + 'The map now shows the real area (dark) and our estimate (blue).';
 }
 

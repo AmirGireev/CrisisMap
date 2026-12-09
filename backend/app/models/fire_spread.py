@@ -9,6 +9,8 @@ import shapely
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
+from app.models import zone_scale
+
 # Ausbreitungs-Faktoren
 K_BASE, K_WIND, LB_PER_KMH, LB_MAX = 0.1, 0.15, 0.1, 8
 DIR_BASE, DIR_PER_H, DIR_MAX = 15, 2, 45
@@ -150,3 +152,14 @@ def band(cluster, winds, hours, dry=1.0, p=None):
             if turn or f != 1:
                 shapes.append(_to_polygon(_grow(start, winds, hours, p, dry, f, turn), c.x, c.y))
     return core, unary_union(shapes), direction
+
+
+# Wahrscheinlich und möglich mit eigenem Tempo
+def zones(cluster, winds, hours, dry=1.0, p=None):
+    p = p or PARAMS
+    if hours == 0:
+        return band(cluster, winds, hours, dry, p)
+    m_like, m_poss = zone_scale.scales()
+    core = core_zone(cluster, winds, hours, dry * m_like, p)
+    _, possible, direction = band(cluster, winds, hours, dry * m_poss, p)
+    return core, unary_union([core, possible]), direction
