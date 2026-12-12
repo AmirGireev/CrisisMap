@@ -53,7 +53,8 @@ app.add_middleware(
 )
 
 
-@app.get('/health')
+# Auch HEAD (Uptime-Dienst)
+@app.api_route('/health', methods=['GET', 'HEAD'])
 def health():
     return {'ok': True}
 

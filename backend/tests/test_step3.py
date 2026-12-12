@@ -9,6 +9,11 @@ from app.main import app
 from tests.conftest import make_event
 
 
+def test_health_antwortet_auch_auf_head():
+    r = TestClient(app).head('/health')
+    assert r.status_code == 200
+
+
 def test_health():
     r = TestClient(app).get('/health')
     assert r.status_code == 200
